@@ -1,0 +1,302 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import type { ExecutionStep, FailureExplanation } from "@acc/contracts";
+import { CheckCircle2, Circle, CircleDashed, Loader2, MinusCircle, XCircle } from "lucide-react";
+import {
+  Async,
+  Button,
+  Card,
+  CardHeader,
+  DemoBadge,
+  EmptyState,
+  KeyValue,
+  Mono,
+  StatusBadge,
+} from "@/components/ui";
+import { useToast } from "@/components/toast";
+import { repos, useQuery } from "@/hooks/use-query";
+import { duration, formatDateTime, relative, usd } from "@/lib/format";
+import { RUN_STATUS, STEP_STATUS } from "@/lib/status";
+
+const STEP_ICON = {
+  COMPLETED: <CheckCircle2 aria-hidden className="size-4 text-success" />,
+  FAILED: <XCircle aria-hidden className="size-4 text-danger" />,
+  RUNNING: <Loader2 aria-hidden className="size-4 text-accent" />,
+  PENDING: <Circle aria-hidden className="size-4 text-subtle" />,
+  SKIPPED: <MinusCircle aria-hidden className="size-4 text-subtle" />,
+} as const;
+
+function Json({ value }: { value: unknown }) {
+  return (
+    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-bg p-2.5 font-mono text-xs text-muted">
+      {JSON.stringify(value, null, 2)}
+    </pre>
+  );
+}
+
+function StepRow({ step, latest }: { step: ExecutionStep; latest: boolean }) {
+  const s = STEP_STATUS[step.status];
+  return (
+    <li className="relative pl-7">
+      <span className="absolute left-0 top-0.5">{STEP_ICON[step.status]}</span>
+      <details className="group" open={step.status === "FAILED" && latest}>
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-md py-0.5">
+          <span className="font-medium">{step.name}</span>
+          {step.attempt > 1 && (
+            <Mono className="rounded border border-line px-1 text-muted">
+              attempt {step.attempt}
+            </Mono>
+          )}
+          <StatusBadge tone={s.tone} label={s.label} />
+          {!latest && <span className="text-xs text-subtle">earlier attempt, kept</span>}
+          <Mono className="ml-auto text-subtle">{step.type}</Mono>
+        </summary>
+        <div className="mt-2 space-y-2 pb-1">
+          <p className="text-xs text-subtle">
+            {step.startedAt ? `Started ${formatDateTime(step.startedAt)}` : "Not started"}
+            {step.completedAt ? ` · finished ${formatDateTime(step.completedAt)}` : ""}
+          </p>
+          {step.error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-danger/30 bg-danger/10 p-2.5 text-sm"
+            >
+              <Mono className="text-danger">{step.error.code}</Mono>
+              <p className="mt-0.5">{step.error.message}</p>
+            </div>
+          )}
+          <div>
+            <p className="mb-1 text-xs font-medium text-muted">Input (sanitised)</p>
+            {step.input ? (
+              <Json value={step.input} />
+            ) : (
+              <p className="text-xs text-subtle">None yet.</p>
+            )}
+          </div>
+          <div>
+            <p className="mb-1 text-xs font-medium text-muted">Output (sanitised)</p>
+            {step.output ? (
+              <Json value={step.output} />
+            ) : (
+              <p className="text-xs text-subtle">None yet.</p>
+            )}
+          </div>
+        </div>
+      </details>
+    </li>
+  );
+}
+
+function Explanation({ e }: { e: FailureExplanation }) {
+  return (
+    <Card className="border-accent/30">
+      <CardHeader title="Why it failed" action={<DemoBadge />} />
+      <div className="space-y-3 p-4 text-sm">
+        <p>{e.cause}</p>
+        <div>
+          <p className="mb-1 text-xs font-medium text-muted">Evidence</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {e.evidence.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <p className="mb-1 text-xs font-medium text-muted">What was kept</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {e.kept.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="rounded-lg border border-line bg-raised p-3">
+          <p className="text-xs font-medium text-muted">Safe next step</p>
+          <p className="mt-0.5">{e.nextStep}</p>
+          <Link
+            href="/integrations"
+            className="mt-2 inline-block text-accent underline underline-offset-2"
+          >
+            Go to Integrations
+          </Link>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export function RunInspector({ runId }: { runId: string }) {
+  const q = useQuery((r) => r.runs.get(runId), [runId]);
+  const toast = useToast();
+  const [explanation, setExplanation] = useState<FailureExplanation | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function act(
+    name: string,
+    fn: () => Promise<{ ok: boolean; message?: string }>,
+    done: string,
+  ) {
+    setBusy(name);
+    const res = await fn();
+    setBusy(null);
+    if (res.ok) toast.success(done);
+    else toast.error(res.message ?? "That didn't work.");
+  }
+
+  return (
+    <Async query={q} rows={6}>
+      {!q.data ? (
+        <EmptyState
+          title="Run not found"
+          description="It may have been removed, or the link is wrong."
+        />
+      ) : (
+        (() => {
+          const { run, steps } = q.data;
+          const st = RUN_STATUS[run.status];
+          const latestByKey = new Map<string, number>();
+          steps.forEach((s) =>
+            latestByKey.set(s.stepKey, Math.max(latestByKey.get(s.stepKey) ?? 0, s.attempt)),
+          );
+          const shown = explanation ?? null;
+          const canExplain = run.status === "FAILED" && q.data.explanation != null;
+          return (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge tone={st.tone} label={st.label} />
+                  {run.demo && <DemoBadge />}
+                  <Mono className="text-subtle">{run.id}</Mono>
+                </div>
+                <p className="text-sm">{run.summary}</p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {["QUEUED", "RUNNING", "WAITING_APPROVAL"].includes(run.status) && (
+                  <Button
+                    variant="danger"
+                    disabled={busy === "cancel"}
+                    onClick={() => act("cancel", () => repos.runs.cancel(run.id), "Run cancelled.")}
+                  >
+                    Cancel run
+                  </Button>
+                )}
+                {run.status === "FAILED" && (
+                  <Button
+                    variant="primary"
+                    disabled={busy === "retry"}
+                    onClick={() =>
+                      act(
+                        "retry",
+                        () => repos.runs.retry(run.id),
+                        "Retried from the failed step. Earlier work was reused.",
+                      )
+                    }
+                  >
+                    Retry from failed step
+                  </Button>
+                )}
+                {canExplain && (
+                  <Button
+                    disabled={busy === "explain"}
+                    onClick={async () => {
+                      setBusy("explain");
+                      const res = await repos.runs.explain(run.id);
+                      setBusy(null);
+                      if (res.ok) setExplanation(res.value);
+                      else toast.error(res.message);
+                    }}
+                  >
+                    Explain this failure
+                  </Button>
+                )}
+                {run.status === "WAITING_APPROVAL" && (
+                  <Link
+                    href="/approvals"
+                    className="inline-flex min-h-10 items-center rounded-lg border border-line bg-raised px-3.5 text-sm hover:border-subtle"
+                  >
+                    Open approval
+                  </Link>
+                )}
+              </div>
+
+              {run.error && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm"
+                >
+                  <p className="font-medium text-danger">Failed at “{run.error.stepKey}”</p>
+                  <p className="mt-0.5">{run.error.message}</p>
+                  <p className="mt-1 text-muted">
+                    Steps before it finished and their results are kept. Nothing was published
+                    twice.
+                  </p>
+                </div>
+              )}
+
+              {shown && <Explanation e={shown} />}
+
+              <Card>
+                <CardHeader title="Summary" />
+                <div className="p-4">
+                  <KeyValue
+                    items={[
+                      [
+                        "Automation",
+                        <Link
+                          key="a"
+                          className="text-accent hover:underline"
+                          href={`/automations/${run.automationId}`}
+                        >
+                          {run.automationName}
+                        </Link>,
+                      ],
+                      ["Trigger", run.triggeredBy === "SCHEDULE" ? "Schedule" : "Manual"],
+                      ["Plan version", `v${run.version}`],
+                      [
+                        "Started",
+                        run.startedAt
+                          ? `${formatDateTime(run.startedAt)} (${relative(run.startedAt)})`
+                          : "Not started",
+                      ],
+                      ["Duration", duration(run.durationMs)],
+                      [
+                        "AI usage",
+                        `${run.tokens.toLocaleString("en-US")} tokens · ${usd(run.costUsd)}`,
+                      ],
+                    ]}
+                  />
+                </div>
+              </Card>
+
+              <Card>
+                <CardHeader title="Steps" />
+                {steps.length === 0 ? (
+                  <EmptyState
+                    title="No steps recorded"
+                    description="This run was cancelled before any step started."
+                  />
+                ) : (
+                  <ol className="space-y-4 p-4">
+                    {steps.map((s) => (
+                      <StepRow
+                        key={s.id}
+                        step={s}
+                        latest={latestByKey.get(s.stepKey) === s.attempt}
+                      />
+                    ))}
+                  </ol>
+                )}
+              </Card>
+              <p className="flex items-center gap-1.5 text-xs text-subtle">
+                <CircleDashed aria-hidden className="size-3.5" /> Web text is shown as plain text
+                and treated as data, never as instructions.
+              </p>
+            </div>
+          );
+        })()
+      )}
+    </Async>
+  );
+}

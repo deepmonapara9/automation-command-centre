@@ -1,0 +1,200 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const SECTIONS = [
+  "Overview",
+  "Automations",
+  "Activity",
+  "Approvals",
+  "Integrations",
+  "Analytics",
+  "Settings",
+];
+
+async function openNav(page: Page, name: string) {
+  const menu = page.getByRole("button", { name: "Open menu" });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
+}
+
+test("a tester can say what is running, failing and waiting", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByText("Active automations", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Pending approvals", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Demo clock").first()).toBeVisible();
+  await expect(page.getByText("Evening Build-in-Public Post").first()).toBeVisible();
+});
+
+test("every navigation item works", async ({ page }) => {
+  await page.goto("/");
+  for (const name of SECTIONS) {
+    await openNav(page, name);
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  }
+});
+
+test("an automation can be created, paused and resumed, and it shows everywhere", async ({
+  page,
+}) => {
+  await page.goto("/automations/new");
+  await page.getByRole("radio", { name: /Weekly Research Digest/ }).click();
+  await page.getByLabel("Name").fill("E2E digest");
+  await page.getByRole("button", { name: "Create and activate" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "E2E digest" })).toBeVisible();
+  await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("Paused", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Paused: no future runs")).toBeVisible();
+
+  await openNav(page, "Automations");
+  await page.getByLabel("Search automations").fill("E2E digest");
+  const row = page.getByRole("listitem").filter({ hasText: "E2E digest" });
+  await expect(row.getByText("Paused", { exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Resume" }).click();
+  await expect(row.getByText("Active", { exact: true })).toBeVisible();
+
+  await openNav(page, "Activity");
+  await expect(page.getByText("Resumed “E2E digest”").first()).toBeVisible();
+});
+
+test("search and filter the automations list, with an empty state", async ({ page }) => {
+  await page.goto("/automations");
+  await page.getByLabel("Filter by status").selectOption("PAUSED");
+  await expect(page.getByText("Evening Build-in-Public Post")).toBeVisible();
+  await expect(page.getByText("Weekly Research Digest")).toHaveCount(0);
+  await page.getByLabel("Search automations").fill("zzz-nothing");
+  await expect(page.getByText("No automations match")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByText("Weekly Research Digest")).toBeVisible();
+});
+
+test("activity can be filtered, and a failure can be understood and retried", async ({ page }) => {
+  await page.goto("/activity");
+  await page.getByLabel("Status").selectOption("failed");
+  await expect(
+    page.getByText("Publishing failed: the X connection has expired.").first(),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Open run" }).first().click();
+
+  const dialog = page.getByRole("dialog", { name: "Run inspector" });
+  await expect(dialog.getByText("Failed at “publish”")).toBeVisible();
+  await dialog.getByRole("button", { name: "Explain this failure" }).click();
+  await expect(dialog.getByText(/The X connection has expired/).first()).toBeVisible();
+  await expect(dialog.getByText("Safe next step")).toBeVisible();
+
+  // Still expired: retry fails, and the earlier attempt stays visible.
+  await dialog.getByRole("button", { name: "Retry from failed step" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "still expired" })).toBeVisible();
+  await expect(dialog.getByText("attempt 2")).toBeVisible();
+  await expect(dialog.getByText("earlier attempt, kept")).toBeVisible();
+
+  // Reconnect X, then retry.
+  await page.goto("/integrations");
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await page.goto("/runs/run-x-2");
+  await page.getByRole("button", { name: "Retry from failed step" }).click();
+  await expect(page.getByText("Published after retry.").first()).toBeVisible();
+});
+
+test("a draft can be edited, validated, approved", async ({ page }) => {
+  await page.goto("/approvals?id=appr-1");
+  const box = page.getByLabel("Draft post");
+  await expect(box).toBeVisible();
+  await box.fill("x".repeat(290));
+  await expect(page.getByText("10 characters over the 280 limit.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve and publish" })).toBeDisabled();
+  await box.fill("Edited and short. Visible state beats clever agents.");
+  await expect(page.getByRole("button", { name: "Approve and publish" })).toBeEnabled();
+  await page.getByRole("button", { name: "Approve and publish" }).click();
+  await expect(page.getByText("Approved. In this demo nothing is really posted.")).toBeVisible();
+  await expect(page.getByText("Approved version")).toBeVisible();
+  await expect(page.getByText("Edited and short.").first()).toBeVisible();
+  // The overview updates too.
+  await openNav(page, "Overview");
+  await expect(
+    page.getByRole("link", { name: /Daily AI Research and X Publisher.*Publish a post/ }),
+  ).toHaveCount(0);
+});
+
+test("a draft can be rejected with a reason", async ({ page }) => {
+  await page.goto("/approvals?id=appr-2");
+  await page.getByRole("button", { name: "Reject", exact: true }).click();
+  await page.getByLabel("Reason (optional)").fill("Too many links");
+  await page.getByRole("button", { name: "Reject draft" }).click();
+  await expect(page.getByText("Rejected. Nothing was published.")).toBeVisible();
+  await expect(page.getByText("Too many links")).toBeVisible();
+});
+
+test("a link raises the shown X cost", async ({ page }) => {
+  await page.goto("/approvals?id=appr-2");
+  await expect(page.getByText(/a link raises the cost from \$0.015 to \$0.20/)).toBeVisible();
+});
+
+test("the command palette navigates and pauses", async ({ page, isMobile }) => {
+  test.skip(!!isMobile, "keyboard shortcut");
+  await page.goto("/");
+  // Wait until the page has hydrated and loaded data, so the shortcut is wired up.
+  await expect(page.getByText("Evening Build-in-Public Post").first()).toBeVisible();
+  await page.keyboard.press("Control+K");
+  const input = page.getByRole("combobox", { name: "Search commands" });
+  await input.fill("pause weekly");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Paused “Weekly Research Digest”.")).toBeVisible();
+  await page.keyboard.press("Control+K");
+  await page.getByRole("combobox", { name: "Search commands" }).fill("go to analytics");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Analytics" })).toBeVisible();
+});
+
+test("a plain-language instruction proposes a labelled demo plan", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .getByLabel("Describe what you want to automate")
+    .fill("post AI news on X every weekday");
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Proposed plan" });
+  await expect(dialog.getByText("Daily AI Research and X Publisher")).toBeVisible();
+  await expect(dialog.getByText(/AI planner arrives in release 4/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Review and create" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New automation" })).toBeVisible();
+  await expect(page.getByLabel("Name")).toHaveValue("Daily AI Research and X Publisher");
+});
+
+test("analytics changes period; integrations warn before disconnecting", async ({ page }) => {
+  await page.goto("/analytics");
+  await page.getByRole("button", { name: "90 days" }).click();
+  await expect(page.getByRole("img", { name: /over 90 days/ })).toBeVisible();
+  await page.goto("/integrations");
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByText("These automations will be affected")).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByText("Daily AI Research and X Publisher"),
+  ).toBeVisible();
+});
+
+test("settings save and demo data resets", async ({ page }) => {
+  await page.goto("/settings");
+  await page.getByLabel("Name").fill("");
+  await page.getByLabel("Name").blur();
+  await expect(page.getByText("Name cannot be empty.")).toBeVisible();
+  await page.getByLabel("Name").fill("Ada");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Reset demo data" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Reset" }).click();
+  await expect(page.getByLabel("Name")).toHaveValue("Demo User");
+});
+
+test("the run inspector has its own link and shows every simulated item labelled", async ({
+  page,
+}) => {
+  await page.goto("/runs/run-x-2");
+  await expect(page.getByRole("heading", { level: 1, name: "Run inspector" })).toBeVisible();
+  await expect(
+    page.getByText("Demo", { exact: true }).locator("visible=true").first(),
+  ).toBeVisible();
+  await page.goto("/runs/does-not-exist");
+  await expect(page.getByText("Run not found")).toBeVisible();
+});

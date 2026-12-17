@@ -1,0 +1,152 @@
+import type {
+  Approval,
+  ApprovalDetail,
+  Automation,
+  AutomationStatus,
+  AutomationTemplate,
+  ContentDraft,
+  Integration,
+  Plan,
+  Run,
+  RunDetail,
+  RunStatus,
+  ScheduleConfig,
+  UserSettings,
+  FailureExplanation,
+} from "./domain";
+import type { AutomationEvent, EventCategory } from "./events";
+
+/**
+ * The interface reads data only through these repositories. Release 1 ships
+ * mock implementations; the API versions replace them without UI changes.
+ */
+
+export type Page<T> = { items: T[]; nextCursor: string | null };
+
+export type DashboardData = {
+  activeAutomations: number;
+  runsToday: number;
+  /** 0..1, over runs that finished today. */
+  successRate: number;
+  pendingApprovals: number;
+  recentEvents: AutomationEvent[];
+  activeList: Automation[];
+  pending: Approval[];
+};
+
+export type CreateAutomationInput = {
+  templateId: string;
+  name: string;
+  triggerType: "MANUAL" | "SCHEDULE";
+  schedule: ScheduleConfig | null;
+  runNow: boolean;
+};
+
+export type AutomationDetail = {
+  automation: Automation;
+  plan: Plan;
+  runs: Run[];
+};
+
+export type RunFilter = {
+  automationId?: string;
+  status?: RunStatus;
+};
+
+export type EventFilter = {
+  automationId?: string;
+  category?: EventCategory;
+  status?: "failed" | "ok";
+  /** ISO date (yyyy-mm-dd) lower bound, inclusive. */
+  from?: string;
+  to?: string;
+};
+
+export type AnalyticsPeriod = 7 | 30 | 90;
+
+export type AnalyticsData = {
+  days: AnalyticsPeriod;
+  runs: number;
+  successRate: number;
+  medianDurationMs: number;
+  tokens: number;
+  aiCostUsd: number;
+  xApiCostUsd: number;
+  daily: { date: string; runs: number; failed: number }[];
+  perAutomation: {
+    automationId: string;
+    name: string;
+    runs: number;
+    successRate: number;
+    medianDurationMs: number;
+    tokens: number;
+    aiCostUsd: number;
+    xApiCostUsd: number;
+  }[];
+};
+
+export type ApprovalDecisionError = "settled" | "expired" | "stale" | "invalid" | "not_found";
+
+export type Result<T, E extends string = string> =
+  { ok: true; value: T } | { ok: false; error: E; message: string; latest?: ContentDraft };
+
+export interface AutomationRepository {
+  list(filter?: { query?: string; status?: AutomationStatus }): Promise<Automation[]>;
+  get(id: string): Promise<AutomationDetail | null>;
+  templates(): Promise<AutomationTemplate[]>;
+  create(input: CreateAutomationInput): Promise<Result<Automation>>;
+  pause(id: string, runPolicy?: "finish" | "cancel"): Promise<Result<Automation>>;
+  resume(id: string): Promise<Result<Automation>>;
+  archive(id: string): Promise<Result<Automation>>;
+  runNow(id: string): Promise<Result<Run>>;
+}
+
+export interface RunRepository {
+  list(filter?: RunFilter): Promise<Run[]>;
+  get(id: string): Promise<RunDetail | null>;
+  cancel(id: string): Promise<Result<Run>>;
+  retry(id: string): Promise<Result<Run>>;
+  explain(id: string): Promise<Result<FailureExplanation>>;
+}
+
+export interface EventRepository {
+  list(filter?: EventFilter): Promise<AutomationEvent[]>;
+}
+
+export interface ApprovalRepository {
+  list(): Promise<Approval[]>;
+  get(id: string): Promise<ApprovalDetail | null>;
+  editDraft(draftId: string, text: string): Promise<Result<ContentDraft>>;
+  approve(
+    id: string,
+    input: { revision: number; text: string },
+  ): Promise<Result<Approval, ApprovalDecisionError>>;
+  reject(id: string, reason?: string): Promise<Result<Approval, ApprovalDecisionError>>;
+}
+
+export interface IntegrationRepository {
+  list(): Promise<Integration[]>;
+  connect(provider: string): Promise<Result<Integration>>;
+  disconnect(provider: string): Promise<Result<Integration>>;
+}
+
+export interface AnalyticsRepository {
+  get(days: AnalyticsPeriod): Promise<AnalyticsData>;
+  dashboard(): Promise<DashboardData>;
+}
+
+export interface SettingsRepository {
+  get(): Promise<UserSettings>;
+  update(patch: Partial<UserSettings>): Promise<Result<UserSettings>>;
+  resetDemo(): Promise<void>;
+}
+
+export interface Repositories {
+  automations: AutomationRepository;
+  runs: RunRepository;
+  events: EventRepository;
+  approvals: ApprovalRepository;
+  integrations: IntegrationRepository;
+  analytics: AnalyticsRepository;
+  settings: SettingsRepository;
+}
