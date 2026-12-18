@@ -434,6 +434,9 @@ const runs: Repositories["runs"] = {
     store.commit();
     return ok(run);
   },
+  async resolvePublish() {
+    return fail("invalid", "There is no unclear post to settle in the demo.");
+  },
   async explain(id) {
     const e = S().explanations[id];
     if (!e) return fail("not_found", "There is nothing to explain for this run.");

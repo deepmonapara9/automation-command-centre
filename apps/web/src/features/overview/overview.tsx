@@ -41,6 +41,79 @@ function Stat({
   );
 }
 
+/** Shown to real accounts until the first approved post. Each step says what to press and where. */
+function GettingStarted() {
+  const integrations = useQuery((r) => r.integrations.list(), []);
+  const automations = useQuery((r) => r.automations.list(), []);
+  const approvals = useQuery((r) => r.approvals.list(), []);
+  if (integrations.loading || automations.loading || approvals.loading) return null;
+
+  const xConnected =
+    integrations.data?.some((i) => i.provider === "x" && i.status === "CONNECTED") ?? false;
+  const hasAutomation = (automations.data ?? []).some((a) => a.status !== "ARCHIVED");
+  const approved = (approvals.data ?? []).some((a) => a.status === "APPROVED");
+  const steps = [
+    {
+      done: xConnected,
+      title: "Connect X",
+      hint: "Sign in to X once so approved posts can go out.",
+      href: "/integrations",
+      cta: "Open Integrations",
+    },
+    {
+      done: hasAutomation,
+      title: "Create an automation",
+      hint: "Pick the X publisher template and press Create and run once.",
+      href: "/automations/new",
+      cta: "New automation",
+    },
+    {
+      done: approved,
+      title: "Review and approve a draft",
+      hint: "A draft appears under Approvals within about a minute. Edit it, then approve.",
+      href: "/approvals",
+      cta: "Open Approvals",
+    },
+  ];
+  if (steps.every((s) => s.done)) return null;
+  const doneCount = steps.filter((s) => s.done).length;
+  const next = steps.find((s) => !s.done);
+
+  return (
+    <Card aria-labelledby="start-h">
+      <CardHeader
+        id="start-h"
+        title="Getting started"
+        action={<span className="font-mono text-xs text-muted">{doneCount} of 3 done</span>}
+      />
+      <ol className="divide-y divide-line">
+        {steps.map((s, i) => (
+          <li key={s.title} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            <span
+              aria-hidden
+              className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs ${s.done ? "border-success/40 bg-success/10 text-success" : "border-line text-muted"}`}
+            >
+              {s.done ? "✓" : i + 1}
+            </span>
+            <div className="min-w-0 flex-1 basis-60">
+              <p className="text-sm font-medium">
+                {s.title}{" "}
+                <span className="font-normal text-muted">· {s.done ? "Done" : "To do"}</span>
+              </p>
+              {!s.done && <p className="text-xs text-muted">{s.hint}</p>}
+            </div>
+            {s === next && (
+              <LinkButton href={s.href} variant="primary" size="sm">
+                {s.cta}
+              </LinkButton>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
 export function Overview() {
   const q = useQuery((r) => r.analytics.dashboard(), []);
   const d = q.data;
@@ -61,6 +134,8 @@ export function Overview() {
           <DemoBadge /> Demo clock: 17 Dec 2026, 09:30 (Asia/Kolkata). Nothing here is real.
         </p>
       )}
+
+      {!isDemo && <GettingStarted />}
 
       <Async query={q} rows={8}>
         {d && (

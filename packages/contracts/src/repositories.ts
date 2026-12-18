@@ -107,6 +107,15 @@ export interface RunRepository {
   cancel(id: string): Promise<Result<Run>>;
   retry(id: string): Promise<Result<Run>>;
   explain(id: string): Promise<Result<FailureExplanation>>;
+  /**
+   * When X did not say whether a post went out, a person checks the account and answers.
+   * "posted" finishes the run (with the post link if they have it). "not_posted" makes it retryable.
+   */
+  resolvePublish(
+    id: string,
+    outcome: "posted" | "not_posted",
+    postUrl?: string,
+  ): Promise<Result<Run>>;
 }
 
 export interface EventRepository {

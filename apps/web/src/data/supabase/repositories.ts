@@ -327,6 +327,17 @@ const runsRepo: Repositories["runs"] = {
     return done(run ? ok(run) : fail("not_found", "Run not found."));
   },
 
+  async resolvePublish(id, outcome, postUrl) {
+    const res = await sb().rpc("resolve_publish", {
+      p_run: id,
+      p_outcome: outcome,
+      p_url: postUrl?.trim() ? postUrl.trim() : null,
+    });
+    if (res.error) return failFrom(res.error);
+    const run = await fetchRun(id);
+    return done(run ? ok(run) : fail("not_found", "Run not found."));
+  },
+
   async explain() {
     return fail("unavailable", "Failure explanations arrive in release 4.");
   },

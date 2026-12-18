@@ -242,11 +242,35 @@ const hostOf = (link: string) => {
   }
 };
 
-/** A draft built from one source's own title. No AI, nothing invented. `n` picks the n-th source. */
+/**
+ * One usable sentence from a source's own summary, or "" if the summary is feed boilerplate
+ * (for example Hacker News's "Article URL: ... Points: ..."), too short, or just restates the title.
+ */
+export function firstSentence(summary: string, title: string): string {
+  if (/article url|comments url|points:/i.test(summary)) return "";
+  const text = summary
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const m = /^(.{25,170}?[.!?])(\s|$)/.exec(text);
+  const sentence = (m ? m[1]! : text.length >= 25 && text.length <= 170 ? text : "").trim();
+  if (sentence.length < 25) return "";
+  if (similarity(sentence, title) > 0.7) return "";
+  return sentence;
+}
+
+/**
+ * A draft built only from one source's own words: its title, one of its own sentences, and where
+ * it is from. No AI, nothing invented, no link. `n` picks the n-th source.
+ */
 export function templateDraft(sources: Scored[], n = 0): string {
   const s = sources[n % Math.max(1, sources.length)];
   if (!s) return "";
-  const text = `Worth reading: “${s.title}” (${hostOf(s.link)})`;
+  const host = hostOf(s.link);
+  const sentence = firstSentence(s.summary, s.title);
+  const plain = `Worth reading: “${s.title}” (${host})`;
+  const rich = sentence ? `Worth reading: “${s.title}” — ${sentence} (${host})` : plain;
+  const text = rich.length <= 270 ? rich : plain;
   return text.length > 270 ? `${text.slice(0, 267)}…` : text;
 }
 

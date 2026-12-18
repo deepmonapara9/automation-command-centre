@@ -7,6 +7,7 @@ import {
 import {
   assess,
   blockedUrl,
+  firstSentence,
   draftProblem,
   nextRunAt,
   nextStep,
@@ -152,6 +153,58 @@ describe("drafting and similarity", () => {
     expect(text).not.toMatch(/https?:/);
     expect(draftProblem(text)).toBeNull();
     expect(templateDraft([])).toBe("");
+  });
+
+  it("uses one of the source's own sentences, but never feed boilerplate or a restated title", () => {
+    const title = "A new AI agent framework ships";
+    expect(
+      firstSentence(
+        "Article URL: https://example.com/a Comments URL: https://news.example/1 Points: 120 # Comments: 40",
+        title,
+      ),
+    ).toBe("");
+    expect(firstSentence("Short.", title)).toBe("");
+    expect(firstSentence("A new AI agent framework ships today.", title)).toBe("");
+    expect(
+      firstSentence(
+        "It adds typed tools and a safer retry model. More follows at https://example.com/more",
+        title,
+      ),
+    ).toBe("It adds typed tools and a safer retry model.");
+    expect(firstSentence("x".repeat(400), title)).toBe("");
+  });
+
+  it("the template draft adds that sentence when there is one, stays under the limit, and has no link", () => {
+    const [plainSource] = assess(
+      [item({ summary: "Article URL: https://x.example Points: 9" })],
+      ["AI"],
+      NOW,
+    );
+    expect(templateDraft([plainSource!])).toBe(
+      "Worth reading: “A new AI agent framework ships” (example.com)",
+    );
+    const [rich] = assess(
+      [item({ summary: "It adds typed tools and a safer retry model. More follows." })],
+      ["AI"],
+      NOW,
+    );
+    const text = templateDraft([rich!]);
+    expect(text).toBe(
+      "Worth reading: “A new AI agent framework ships” — It adds typed tools and a safer retry model. (example.com)",
+    );
+    expect(text).not.toMatch(/https?:/);
+    expect(draftProblem(text)).toBeNull();
+    const [long] = assess(
+      [
+        item({
+          title: "AI " + "very long ".repeat(20),
+          summary: "It adds typed tools and a safer retry model.",
+        }),
+      ],
+      ["AI"],
+      NOW,
+    );
+    expect(templateDraft([long!]).length).toBeLessThanOrEqual(270);
   });
 
   it("flags near-duplicates of earlier posts only", () => {

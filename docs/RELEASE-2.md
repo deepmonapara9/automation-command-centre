@@ -35,7 +35,8 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 - **Deployed and verified so far:** the `x-oauth` and `worker` functions are live, and both X secrets are visible to the server (`/functions/v1/x-oauth?health` says `configured: true`). With a signed-in test user, "start" returns the right X sign-in address (your app's client id, only the 4 scopes, PKCE S256, the right return address, no secret in it). A sign-in state works once; a used, unknown or declined callback ends on the Integrations page with a clear message. With X not connected, an approved run fails at publish with "X is not connected", keeps the approved draft, and retries as attempt 2.
 - **Verified against the real X (18 Dec 2026):** sign-in at X and the token exchange, a real post, and a retry after a payment refusal. The first publish attempt was refused, then refused again with the reason named ("no credits", HTTP 402), then succeeded on attempt 3 after credits were added. Exactly one post exists (one publish key, one post id), research ran once, the run finished "Published after approval", and $0.015 was recorded against the run. Refresh of an expiring token, reading recent posts to settle an unclear outcome, and the other refusal kinds (rate limit, duplicate, expired access) have still only been tested with a fake X.
 - To try it for real: switch sign-in on in production (the two Supabase variables on Vercel, plus the Supabase Site URL and redirect URL, and an email sender), sign in, press Connect on the Integrations page, approve on X, create an automation, press Run now, approve the draft. Posts are real: use a test account.
-- Resolving an "unknown" outcome (confirm it posted, or confirm it did not) has no screen yet.
+- A person resolves an "unknown" outcome from the run inspector (migration `..._settle_unclear_publish.sql`).
+- The Overview shows a Getting started checklist for real accounts (connect X, create an automation, approve a draft) until all three are done. The template draft now adds one of the source's own sentences, and skips feed boilerplate such as Hacker News's "Article URL: …".
 
 ### How it was verified
 
@@ -43,12 +44,14 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 - 7 + 7 integration tests drive the real repositories and the deployed worker as two real signed-in users against the live project: approve, publish refused clearly, retry as attempt 2 without repeating research, run now with the active-run rule, pause cancelling a run, gapless events, and a second user unable to run or retry anything.
 - The cron job fired the worker unattended and ran a due automation to "Nothing worth posting today" with the later steps skipped and no draft created.
 - 19 unit tests for the engine's pure logic, including address safety (a hex-form IPv6 address that slipped past the first version was caught by a test) and parity with the rules in `@acc/contracts`.
-- Not tested: two decisions on one approval at the very same instant (relies on a row lock); two workers claiming the same run (relies on `skip locked` and a lease); the Claude drafting path; redrafting after a failed validation with real AI.
+- Two decisions on one approval at the very same instant, against the real database: two approvals, an approval racing a rejection, and five approvals at once each gave exactly one winner and one recorded event; the rest were refused as settled.
+- Settling an unclear publish outcome (`resolve_publish`): a plain retry is refused while a post might be live; "posted" (with a validated X link, or none) finishes the run and records the cost once; "not posted" makes it retryable and the retry queues attempt 2; another user cannot settle it. The inspector panel for it is covered by types and lint, not by a browser test.
+- Not tested: two workers claiming the same run (relies on `skip locked` and a lease); the Claude drafting path (needs `ANTHROPIC_API_KEY`); redrafting after a failed validation with real AI.
 - All test users and rows were deleted afterwards.
 
 ## Next, in order
 
-1. Screens for the cases that need a person: settling an unclear publish outcome, and a clearer first-run guide.
+1. Switch on Claude drafting (set `ANTHROPIC_API_KEY`), then run it once and check the first draft.
 2. Set `ANTHROPIC_API_KEY` as an Edge Function secret to switch drafting from the template to Claude, then run it once and check the output.
 3. Switch sign-in on in production (set the two Supabase variables on Vercel, after the Supabase URL settings and an email sender are in place).
 4. Release 2 acceptance tests from the PRD (publish-once under a worker stop, two simultaneous decisions).

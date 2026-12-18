@@ -187,21 +187,23 @@ export function RunInspector({ runId }: { runId: string }) {
                     {repos.capabilities.unavailableNote}
                   </p>
                 )}
-                {run.status === "FAILED" && repos.capabilities.retry && (
-                  <Button
-                    variant="primary"
-                    disabled={busy === "retry"}
-                    onClick={() =>
-                      act(
-                        "retry",
-                        () => repos.runs.retry(run.id),
-                        "Retried from the failed step. Earlier work was reused.",
-                      )
-                    }
-                  >
-                    Retry from failed step
-                  </Button>
-                )}
+                {run.status === "FAILED" &&
+                  repos.capabilities.retry &&
+                  run.error?.code !== "PUBLISH_UNKNOWN" && (
+                    <Button
+                      variant="primary"
+                      disabled={busy === "retry"}
+                      onClick={() =>
+                        act(
+                          "retry",
+                          () => repos.runs.retry(run.id),
+                          "Retried from the failed step. Earlier work was reused.",
+                        )
+                      }
+                    >
+                      Retry from failed step
+                    </Button>
+                  )}
                 {canExplain && (
                   <Button
                     disabled={busy === "explain"}
@@ -225,6 +227,10 @@ export function RunInspector({ runId }: { runId: string }) {
                   </Link>
                 )}
               </div>
+
+              {run.status === "FAILED" && run.error?.code === "PUBLISH_UNKNOWN" && (
+                <SettleUnclear runId={run.id} />
+              )}
 
               {run.error && (
                 <div
@@ -303,5 +309,76 @@ export function RunInspector({ runId }: { runId: string }) {
         })()
       )}
     </Async>
+  );
+}
+
+/**
+ * X did not say whether the post went out, so nothing retries on its own. A person looks at the
+ * account and says what they found.
+ */
+function SettleUnclear({ runId }: { runId: string }) {
+  const toast = useToast();
+  const account = useQuery((r) => r.integrations.list(), []);
+  const handle = account.data?.find((i) => i.provider === "x")?.accountLabel?.replace(/^@/, "");
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function answer(outcome: "posted" | "not_posted") {
+    setBusy(true);
+    const res = await repos.runs.resolvePublish(
+      runId,
+      outcome,
+      outcome === "posted" ? url : undefined,
+    );
+    setBusy(false);
+    if (res.ok) {
+      toast.success(
+        outcome === "posted"
+          ? "Recorded as published."
+          : "Recorded as not posted. You can retry now.",
+      );
+    } else toast.error(res.message);
+  }
+
+  return (
+    <Card className="border-warning/40">
+      <CardHeader title="Check X before doing anything else" />
+      <div className="space-y-3 p-4 text-sm">
+        <p>
+          X did not say whether this post went out, so nothing was retried. Posting again could make
+          a duplicate. Look at the account and tell me what you find.
+        </p>
+        {handle && (
+          <a
+            href={`https://x.com/${handle}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-block text-accent underline underline-offset-2"
+          >
+            Open @{handle} on X
+          </a>
+        )}
+        <div className="space-y-1.5">
+          <label htmlFor="post-url" className="text-xs font-medium text-muted">
+            If it is there, paste its link (optional)
+          </label>
+          <input
+            id="post-url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://x.com/yourname/status/123…"
+            className="min-h-10 w-full rounded-lg border border-line bg-bg px-3 text-sm placeholder:text-subtle hover:border-subtle"
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" disabled={busy} onClick={() => answer("posted")}>
+            It is there: mark as published
+          </Button>
+          <Button disabled={busy} onClick={() => answer("not_posted")}>
+            It is not there: allow a retry
+          </Button>
+        </div>
+      </div>
+    </Card>
   );
 }
