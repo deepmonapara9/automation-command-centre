@@ -23,6 +23,7 @@ import {
 import { publishApproved, type Stored } from "../_shared/publish.ts";
 import { X_API } from "../_shared/xapi.ts";
 import { sendEmail } from "../_shared/email.ts";
+import { generateVapid, sendPush } from "../_shared/webpush.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -83,7 +84,55 @@ async function tick() {
       });
     }
   }
-  return { scheduled, claimed: runs.length };
+  let pushed = 0;
+  try {
+    pushed = await drainPush();
+  } catch (e) {
+    console.error("push failed", e);
+  }
+  return { scheduled, claimed: runs.length, pushed };
+}
+
+/** The key pair that signs notifications. Made on the first tick and kept in the vault. */
+async function vapid() {
+  let { data } = await db.rpc("engine_get_vapid");
+  if (!data) {
+    const k = await generateVapid();
+    await db.rpc("engine_set_vapid", { p_public: k.public, p_private: k.private });
+    ({ data } = await db.rpc("engine_get_vapid"));
+  }
+  return {
+    public: data.public as string,
+    private: data.private as string,
+    subject: Deno.env.get("PUSH_SUBJECT") ?? "https://automation-command-centre.vercel.app",
+  };
+}
+
+/** Sends queued notifications to the person's devices. A device the browser has dropped is forgotten. */
+async function drainPush(): Promise<number> {
+  const key = await vapid();
+  const { data } = await db.rpc("engine_claim_push", { p_limit: 20 });
+  let sent = 0;
+  for (const n of (data ?? []) as {
+    id: string;
+    kind: string;
+    title: string;
+    body: string;
+    url: string;
+    subs: { endpoint: string; p256dh: string; auth: string }[];
+  }[]) {
+    for (const sub of n.subs) {
+      const out = await sendPush(
+        fetch,
+        sub,
+        { title: n.title, body: n.body, url: n.url, tag: `${n.kind}:${n.id}` },
+        key,
+      );
+      if (out.ok) sent++;
+      else if (out.gone) await db.rpc("engine_drop_push", { p_endpoint: sub.endpoint });
+    }
+  }
+  return sent;
 }
 
 class StepError extends Error {

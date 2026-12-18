@@ -803,6 +803,20 @@ export const repositories: Repositories = {
   integrations: detached(integrations),
   analytics: detached(analytics),
   settings: detached(settings),
+  push: detached({
+    async publicKey() {
+      return null;
+    },
+    async save() {
+      return fail("unavailable", "Notifications need a real account.");
+    },
+    async remove() {
+      return ok(true as const);
+    },
+    async sendTest() {
+      return fail("unavailable", "Notifications need a real account.");
+    },
+  }),
 };
 export type { ContentDraft };
 void ago;

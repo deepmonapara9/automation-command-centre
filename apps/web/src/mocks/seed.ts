@@ -907,6 +907,8 @@ const settings: UserSettings = {
   defaultApprovalExpiryHours: 24,
   monthlyLimitUsd: null,
   emailDigests: false,
+  notifyApprovals: true,
+  notifyFailures: true,
 };
 
 // Events derived from runs, for a coherent timeline.

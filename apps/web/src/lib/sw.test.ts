@@ -22,11 +22,27 @@ function load(opts: { fetchFails?: boolean } = {}) {
   };
   stored.set("/offline", new Response("offline page"));
   const calls: string[] = [];
+  const shown: { title: string; options: Record<string, unknown> }[] = [];
+  const opened: string[] = [];
+  const windows: {
+    url: string;
+    focus: () => Promise<void>;
+    navigate?: (u: string) => Promise<void>;
+  }[] = [];
   const self = {
     location: { origin: "https://app.test" },
     addEventListener: (t: string, h: Handler) => (handlers[t] = h),
     skipWaiting: async () => undefined,
-    clients: { claim: async () => undefined },
+    registration: {
+      showNotification: async (title: string, options: Record<string, unknown>) => {
+        shown.push({ title, options });
+      },
+    },
+    clients: {
+      claim: async () => undefined,
+      matchAll: async () => windows,
+      openWindow: async (u: string) => void opened.push(u),
+    },
   };
   const fakeFetch = async (r: Request) => {
     calls.push(r.url);
@@ -42,7 +58,7 @@ function load(opts: { fetchFails?: boolean } = {}) {
     });
     return responded ? await (responded as Promise<Response>) : null;
   };
-  return { run, calls, stored, handlers };
+  return { run, calls, stored, handlers, shown, opened, windows };
 }
 
 describe("service worker", () => {
@@ -83,5 +99,69 @@ describe("service worker", () => {
     let waited: Promise<unknown> | null = null;
     sw.handlers.activate!({ waitUntil: (p: Promise<unknown>) => (waited = p) });
     await waited;
+  });
+});
+
+describe("notifications", () => {
+  const push = (sw: ReturnType<typeof load>, data: unknown, raw = false) => {
+    let waited: Promise<unknown> = Promise.resolve();
+    sw.handlers.push!({
+      data: { json: () => (raw ? JSON.parse(String(data)) : data) },
+      waitUntil: (p: Promise<unknown>) => (waited = p),
+    });
+    return waited;
+  };
+
+  it("shows what the message says, with the app icon, and remembers where it leads", async () => {
+    const sw = load();
+    await push(sw, {
+      title: "Approval waiting",
+      body: "Daily post has a draft.",
+      url: "/approvals?id=1",
+      tag: "approval:1",
+    });
+    expect(sw.shown).toHaveLength(1);
+    expect(sw.shown[0]!.title).toBe("Approval waiting");
+    expect(sw.shown[0]!.options).toMatchObject({
+      body: "Daily post has a draft.",
+      icon: "/pwa-icon/192",
+      tag: "approval:1",
+      data: { url: "/approvals?id=1" },
+    });
+  });
+
+  it("only ever leads to a place inside the app, and survives a broken message", async () => {
+    const sw = load();
+    await push(sw, { title: "x", url: "https://evil.example/phish" });
+    await push(sw, { title: "x", url: "//evil.example" });
+    await push(sw, "not json", true);
+    expect(sw.shown.map((n) => (n.options.data as { url: string }).url)).toEqual(["/", "/", "/"]);
+    expect(sw.shown[2]!.title).toBe("Other");
+  });
+
+  it("opens the app on the right page: in a window that is open, or a new one", async () => {
+    const sw = load();
+    const closed: boolean[] = [];
+    let waited: Promise<unknown> = Promise.resolve();
+    const click = (url: string) =>
+      sw.handlers.notificationclick!({
+        notification: { close: () => closed.push(true), data: { url } },
+        waitUntil: (p: Promise<unknown>) => (waited = p),
+      });
+    click("/executions?run=9");
+    await waited;
+    expect(sw.opened).toEqual(["https://app.test/executions?run=9"]);
+
+    const log: string[] = [];
+    sw.windows.push({
+      url: "https://app.test/settings",
+      focus: async () => void log.push("focus"),
+      navigate: async (u) => void log.push(`navigate ${u}`),
+    });
+    click("/approvals?id=2");
+    await waited;
+    expect(log).toEqual(["focus", "navigate https://app.test/approvals?id=2"]);
+    expect(sw.opened).toHaveLength(1);
+    expect(closed).toEqual([true, true]);
   });
 });

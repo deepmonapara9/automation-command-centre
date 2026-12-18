@@ -211,6 +211,10 @@ export const UserSettings = z.object({
   monthlyLimitUsd: z.number().min(0).max(100000).nullable(),
   /** Email finished digest runs to the account address. */
   emailDigests: z.boolean(),
+  /** Push a notification when an approval is waiting. */
+  notifyApprovals: z.boolean(),
+  /** Push a notification when a run fails. */
+  notifyFailures: z.boolean(),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

@@ -147,6 +147,18 @@ export interface AnalyticsRepository {
   spend(): Promise<SpendStatus>;
 }
 
+export type PushSubscriptionInput = { endpoint: string; p256dh: string; auth: string };
+
+/** Notifications to this person's devices. Only real accounts have them; the demo has none. */
+export interface PushRepository {
+  /** The key browsers need to subscribe, or null when push is not available. */
+  publicKey(): Promise<string | null>;
+  save(sub: PushSubscriptionInput): Promise<Result<true>>;
+  remove(endpoint: string): Promise<Result<true>>;
+  /** Queues a test notification to this person's devices. */
+  sendTest(): Promise<Result<true>>;
+}
+
 export interface SettingsRepository {
   get(): Promise<UserSettings>;
   update(patch: Partial<UserSettings>): Promise<Result<UserSettings>>;
@@ -176,4 +188,5 @@ export interface Repositories {
   integrations: IntegrationRepository;
   analytics: AnalyticsRepository;
   settings: SettingsRepository;
+  push: PushRepository;
 }

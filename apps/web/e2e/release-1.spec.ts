@@ -491,3 +491,11 @@ test("settings explains how to install the app", async ({ page }) => {
   await expect(page.getByText("Install the app")).toBeVisible();
   await expect(page.getByText(/Add Other to your home screen/)).toBeVisible();
 });
+
+test("settings has a notifications card that says when it is not available", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  await expect(page.getByText(/A message on this device when something needs you/)).toBeVisible();
+  // The demo has no real account to notify, so there is no button that cannot work.
+  await expect(page.getByRole("button", { name: "Turn on for this device" })).toHaveCount(0);
+});

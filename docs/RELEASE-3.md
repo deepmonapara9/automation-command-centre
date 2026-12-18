@@ -28,3 +28,10 @@
 - For the daily X automation, the template drafter now offers up to three different posts from the same sources (one story, a short roundup, a second story). They are saved with the approval and shown under "Other options from the same sources" with a "Use this one" button that puts the text in the editor. They pass the same length, phrase and no-link checks as a draft.
 - The worker also reads each chosen article page (description tag, or first long paragraph) and keeps it as `detail`, so a post can use a real sentence even when the feed gives none. The main draft prefers a source that has such a sentence. Page reads use the same address checks as feeds.
 - Without an AI model the options only rearrange what the feeds say, so quality depends on the feeds' summaries. Claude API drafting (`ANTHROPIC_API_KEY`) writes real prose and is the proper fix.
+
+## Push notifications
+- Settings, Notifications: "Turn on for this device" asks the browser for permission and saves the device (`push_subscriptions`). Two boxes choose what to hear about (an approval is waiting; a run fails), and "Send a test" checks the device works. On iPhone the app must be added to the Home Screen first.
+- A database trigger queues a message (`push_outbox`) when an approval is created or a run becomes failed, only if the person has a device and that box is ticked. The worker sends the queue every minute, so a notification arrives within about a minute.
+- Messages are encrypted for each device (RFC 8291) and signed with this app's VAPID key (RFC 8292), in `supabase/functions/_shared/webpush.ts`. The key pair is made by the worker on its first run and kept in the vault; the private half never leaves the server. A device the browser has dropped (404 or 410) is forgotten.
+- Verified: the encryption decrypts with the independent `http_ece` library in tests; the worker generated its key and ran the send path against a real push service.
+- Not verified: delivery to a real phone. Please try Send a test after installing.

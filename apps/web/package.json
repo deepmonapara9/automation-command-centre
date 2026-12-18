@@ -39,6 +39,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "http_ece": "^1.2.3",
     "jsdom": "^31.3.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",

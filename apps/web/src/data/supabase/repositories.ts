@@ -143,7 +143,7 @@ async function currentSettings(): Promise<UserSettings> {
     await sb()
       .from("profiles")
       .select(
-        "name, email, timezone, default_approval_expiry_hours, monthly_limit_usd, email_digests",
+        "name, email, timezone, default_approval_expiry_hours, monthly_limit_usd, email_digests, notify_approvals, notify_failures",
       )
       .eq("id", auth.user.id)
       .maybeSingle(),
@@ -154,6 +154,8 @@ async function currentSettings(): Promise<UserSettings> {
     default_approval_expiry_hours: number;
     monthly_limit_usd: number | string | null;
     email_digests: boolean;
+    notify_approvals: boolean;
+    notify_failures: boolean;
   } | null;
   if (!row) throw new Error("Could not load your profile. Try again.");
   return {
@@ -164,6 +166,8 @@ async function currentSettings(): Promise<UserSettings> {
     defaultApprovalExpiryHours: row.default_approval_expiry_hours,
     monthlyLimitUsd: row.monthly_limit_usd === null ? null : Number(row.monthly_limit_usd),
     emailDigests: row.email_digests,
+    notifyApprovals: row.notify_approvals,
+    notifyFailures: row.notify_failures,
   };
 }
 
@@ -576,6 +580,9 @@ const settingsRepo: Repositories["settings"] = {
     if (patch.defaultApprovalExpiryHours !== undefined) {
       change.default_approval_expiry_hours = patch.defaultApprovalExpiryHours;
     }
+    if (patch.notifyApprovals !== undefined)
+      change.notify_approvals = patch.notifyApprovals === true;
+    if (patch.notifyFailures !== undefined) change.notify_failures = patch.notifyFailures === true;
     if (patch.emailDigests !== undefined) change.email_digests = patch.emailDigests === true;
     if (patch.monthlyLimitUsd !== undefined) {
       const v = patch.monthlyLimitUsd;
@@ -595,6 +602,31 @@ const settingsRepo: Repositories["settings"] = {
   },
 };
 
+const pushRepo: Repositories["push"] = {
+  async publicKey() {
+    const res = await sb().rpc("push_public_key");
+    if (res.error) return null;
+    return typeof res.data === "string" && res.data ? res.data : null;
+  },
+  async save(sub) {
+    const res = await sb().rpc("save_push_subscription", {
+      p_endpoint: sub.endpoint,
+      p_p256dh: sub.p256dh,
+      p_auth: sub.auth,
+      p_ua: typeof navigator === "undefined" ? null : navigator.userAgent,
+    });
+    return res.error ? failFrom(res.error) : done(ok(true as const));
+  },
+  async sendTest() {
+    const res = await sb().rpc("send_test_push");
+    return res.error ? failFrom(res.error) : done(ok(true as const));
+  },
+  async remove(endpoint) {
+    const res = await sb().rpc("remove_push_subscription", { p_endpoint: endpoint });
+    return res.error ? failFrom(res.error) : done(ok(true as const));
+  },
+};
+
 export const supabaseRepositories: Repositories = {
   capabilities: {
     runNow: true,
@@ -610,4 +642,5 @@ export const supabaseRepositories: Repositories = {
   integrations: integrationsRepo,
   analytics: analyticsRepo,
   settings: settingsRepo,
+  push: pushRepo,
 };
