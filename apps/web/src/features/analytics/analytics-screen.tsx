@@ -181,64 +181,90 @@ export function AnalyticsScreen() {
                   description="No automation ran in this period."
                 />
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[640px] text-sm">
-                    <thead>
-                      <tr className="border-b border-line text-left text-xs text-muted">
-                        <th scope="col" className="px-4 py-2 font-medium">
-                          Automation
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right font-medium">
-                          Runs
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right font-medium">
-                          Success
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right font-medium">
-                          Median
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right font-medium">
-                          Tokens
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right font-medium">
-                          AI cost
-                        </th>
-                        <th scope="col" className="px-4 py-2 text-right font-medium">
-                          X API cost
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line font-mono text-xs tabular-nums">
-                      {d.perAutomation.map((a) => (
-                        <tr key={a.automationId}>
-                          <th
-                            scope="row"
-                            className="px-4 py-2.5 text-left font-sans text-sm font-normal"
-                          >
-                            {a.name}
+                <>
+                  <ul className="divide-y divide-line md:hidden">
+                    {d.perAutomation.map((a) => (
+                      <li key={a.automationId} className="space-y-2 p-4">
+                        <p className="text-base font-semibold">{a.name}</p>
+                        <dl className="grid grid-cols-3 gap-2 text-sm">
+                          {(
+                            [
+                              ["Runs", num(a.runs)],
+                              ["Success", pct(a.successRate)],
+                              ["Median", duration(a.medianDurationMs)],
+                              ["Tokens", num(a.tokens)],
+                              ["AI cost", usd(a.aiCostUsd)],
+                              ["X cost", usd(a.xApiCostUsd)],
+                            ] as [string, string][]
+                          ).map(([k, v]) => (
+                            <div key={k}>
+                              <dt className="text-xs text-subtle">{k}</dt>
+                              <dd className="font-mono tabular-nums">{v}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full min-w-[640px] text-sm">
+                      <thead>
+                        <tr className="border-b border-line text-left text-xs text-muted">
+                          <th scope="col" className="px-4 py-2 font-medium">
+                            Automation
                           </th>
-                          <td className="px-2 text-right">{a.runs}</td>
-                          <td className="px-2 text-right">{pct(a.successRate)}</td>
-                          <td className="px-2 text-right">{duration(a.medianDurationMs)}</td>
-                          <td className="px-2 text-right">{num(a.tokens)}</td>
-                          <td className="px-2 text-right">{usd(a.aiCostUsd)}</td>
-                          <td className="px-4 text-right">{usd(a.xApiCostUsd)}</td>
+                          <th scope="col" className="px-2 py-2 text-right font-medium">
+                            Runs
+                          </th>
+                          <th scope="col" className="px-2 py-2 text-right font-medium">
+                            Success
+                          </th>
+                          <th scope="col" className="px-2 py-2 text-right font-medium">
+                            Median
+                          </th>
+                          <th scope="col" className="px-2 py-2 text-right font-medium">
+                            Tokens
+                          </th>
+                          <th scope="col" className="px-2 py-2 text-right font-medium">
+                            AI cost
+                          </th>
+                          <th scope="col" className="px-4 py-2 text-right font-medium">
+                            X API cost
+                          </th>
                         </tr>
-                      ))}
-                      <tr className="bg-raised/40 font-semibold">
-                        <th scope="row" className="px-4 py-2.5 text-left font-sans text-sm">
-                          Total
-                        </th>
-                        <td className="px-2 text-right">{d.runs}</td>
-                        <td className="px-2 text-right">{pct(d.successRate)}</td>
-                        <td className="px-2 text-right">{duration(d.medianDurationMs)}</td>
-                        <td className="px-2 text-right">{num(d.tokens)}</td>
-                        <td className="px-2 text-right">{usd(d.aiCostUsd)}</td>
-                        <td className="px-4 text-right">{usd(d.xApiCostUsd)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-line font-mono text-xs tabular-nums">
+                        {d.perAutomation.map((a) => (
+                          <tr key={a.automationId}>
+                            <th
+                              scope="row"
+                              className="px-4 py-2.5 text-left font-sans text-sm font-normal"
+                            >
+                              {a.name}
+                            </th>
+                            <td className="px-2 text-right">{a.runs}</td>
+                            <td className="px-2 text-right">{pct(a.successRate)}</td>
+                            <td className="px-2 text-right">{duration(a.medianDurationMs)}</td>
+                            <td className="px-2 text-right">{num(a.tokens)}</td>
+                            <td className="px-2 text-right">{usd(a.aiCostUsd)}</td>
+                            <td className="px-4 text-right">{usd(a.xApiCostUsd)}</td>
+                          </tr>
+                        ))}
+                        <tr className="bg-raised/40 font-semibold">
+                          <th scope="row" className="px-4 py-2.5 text-left font-sans text-sm">
+                            Total
+                          </th>
+                          <td className="px-2 text-right">{d.runs}</td>
+                          <td className="px-2 text-right">{pct(d.successRate)}</td>
+                          <td className="px-2 text-right">{duration(d.medianDurationMs)}</td>
+                          <td className="px-2 text-right">{num(d.tokens)}</td>
+                          <td className="px-2 text-right">{usd(d.aiCostUsd)}</td>
+                          <td className="px-4 text-right">{usd(d.xApiCostUsd)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </Card>
           </div>

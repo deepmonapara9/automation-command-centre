@@ -4,7 +4,8 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog } from "radix-ui";
-import { Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Search, X } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Search, X } from "lucide-react";
+import { BottomTabs } from "@/components/shell/bottom-tabs";
 import { LiveIndicator } from "@/components/shell/live-indicator";
 import { DemoBadge, IconButton } from "@/components/ui";
 import { ToastProvider } from "@/components/toast";
@@ -181,11 +182,6 @@ function Inner({ children, userEmail }: { children: ReactNode; userEmail: string
         )}
         <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-bg/85 px-3 backdrop-blur md:px-6">
           <Dialog.Root open={menu} onOpenChange={setMenu}>
-            <Dialog.Trigger asChild>
-              <IconButton label="Open menu" className="md:hidden">
-                <MenuIcon aria-hidden className="size-5" />
-              </IconButton>
-            </Dialog.Trigger>
             <Dialog.Portal>
               <Dialog.Overlay className="overlay-in fixed inset-0 z-40 bg-overlay" />
               <Dialog.Content className="drawer-in fixed inset-y-0 left-0 z-50 flex w-72 flex-col gap-5 border-r border-line bg-surface p-3">
@@ -244,10 +240,16 @@ function Inner({ children, userEmail }: { children: ReactNode; userEmail: string
           </div>
         </header>
 
-        <main id="main" className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8" tabIndex={-1}>
-          <div className="mx-auto w-full max-w-[1200px]">{children}</div>
+        <main
+          id="main"
+          className="min-w-0 flex-1 px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:py-8 md:pb-8"
+          tabIndex={-1}
+        >
+          <div className="mx-auto w-full max-w-[1200px] [overflow-x:clip]">{children}</div>
         </main>
       </div>
+
+      <BottomTabs onMore={() => setMenu(true)} />
 
       <CommandPalette
         open={palette}

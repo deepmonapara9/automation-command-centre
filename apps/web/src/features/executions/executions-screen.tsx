@@ -188,70 +188,96 @@ export function ExecutionsScreen() {
               description="Try a different search or filter."
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-line text-xs font-medium text-muted">
-                    <th scope="col" className="px-4 py-2.5">
-                      Automation
-                    </th>
-                    <th scope="col" className="px-4 py-2.5">
-                      Status
-                    </th>
-                    <th scope="col" className="px-4 py-2.5">
-                      Trigger
-                    </th>
-                    <th scope="col" className="px-4 py-2.5">
-                      Started
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right">
-                      Duration
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right">
-                      Cost
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {rows.map((r) => (
-                    <tr key={r.id} className="transition-colors hover:bg-raised">
-                      <td className="max-w-80 px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <Link
-                            href={runHref(r.id)}
-                            className="truncate font-medium hover:text-accent hover:underline"
-                          >
-                            {r.automationName}
-                          </Link>
-                          {r.demo && <DemoBadge />}
-                        </div>
-                        <p className="truncate text-xs text-subtle">{r.summary}</p>
-                      </td>
-                      <td className="px-4 py-3">
+            <>
+              <ul className="divide-y divide-line md:hidden">
+                {rows.map((r) => (
+                  <li key={r.id} data-testid="execution-item">
+                    <Link href={runHref(r.id)} className="block space-y-1.5 p-4 active:bg-raised">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-base font-semibold">{r.automationName}</span>
                         <StatusBadge {...RUN_STATUS[r.status]} />
-                      </td>
-                      <td className="px-4 py-3 text-muted">
-                        {r.triggeredBy === "SCHEDULE" ? "Schedule" : "Manual"}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-muted">
-                        <time
-                          dateTime={r.startedAt ?? r.createdAt}
-                          title={formatDateTime(r.startedAt ?? r.createdAt)}
-                        >
-                          {relative(r.startedAt ?? r.createdAt)}
-                        </time>
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-muted">
-                        {duration(r.durationMs)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-muted">
-                        {usd(r.costUsd)}
-                      </td>
+                      </div>
+                      <p className="text-sm text-muted">{r.summary}</p>
+                      <p className="flex flex-wrap gap-x-3 text-xs text-subtle">
+                        <span>{r.triggeredBy === "SCHEDULE" ? "Schedule" : "Manual"}</span>
+                        <span>{relative(r.startedAt ?? r.createdAt)}</span>
+                        <span>{duration(r.durationMs)}</span>
+                        <span className="font-mono">{usd(r.costUsd)}</span>
+                        {r.demo && <DemoBadge />}
+                      </p>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full min-w-[760px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-line text-xs font-medium text-muted">
+                      <th scope="col" className="px-4 py-2.5">
+                        Automation
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        Status
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        Trigger
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        Started
+                      </th>
+                      <th scope="col" className="px-4 py-2.5 text-right">
+                        Duration
+                      </th>
+                      <th scope="col" className="px-4 py-2.5 text-right">
+                        Cost
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {rows.map((r) => (
+                      <tr
+                        key={r.id}
+                        data-testid="execution-item"
+                        className="transition-colors hover:bg-raised"
+                      >
+                        <td className="max-w-80 px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <Link
+                              href={runHref(r.id)}
+                              className="truncate font-medium hover:text-accent hover:underline"
+                            >
+                              {r.automationName}
+                            </Link>
+                            {r.demo && <DemoBadge />}
+                          </div>
+                          <p className="truncate text-xs text-subtle">{r.summary}</p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge {...RUN_STATUS[r.status]} />
+                        </td>
+                        <td className="px-4 py-3 text-muted">
+                          {r.triggeredBy === "SCHEDULE" ? "Schedule" : "Manual"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted">
+                          <time
+                            dateTime={r.startedAt ?? r.createdAt}
+                            title={formatDateTime(r.startedAt ?? r.createdAt)}
+                          >
+                            {relative(r.startedAt ?? r.createdAt)}
+                          </time>
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-muted">
+                          {duration(r.durationMs)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-muted">
+                          {usd(r.costUsd)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Async>
       </Card>

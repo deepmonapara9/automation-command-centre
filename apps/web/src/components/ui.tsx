@@ -74,7 +74,9 @@ export function Button({ variant = "secondary", size = "md", className, type, ..
       type={type ?? "button"}
       className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "min-h-8 px-2.5 text-xs" : "min-h-10 px-3.5 text-sm",
+        size === "sm"
+          ? "min-h-9 px-3 text-xs md:min-h-8 md:px-2.5"
+          : "min-h-11 px-4 text-sm md:min-h-10 md:px-3.5",
         BTN[variant],
         className,
       )}
@@ -95,7 +97,7 @@ export function IconButton({
       type="button"
       aria-label={label}
       className={cn(
-        "inline-flex size-9 items-center justify-center rounded-lg text-muted transition-colors duration-150 hover:bg-raised hover:text-fg disabled:opacity-50",
+        "inline-flex size-11 items-center justify-center rounded-lg text-muted md:size-9 transition-colors duration-150 hover:bg-raised hover:text-fg disabled:opacity-50",
         className,
       )}
       {...p}
@@ -123,7 +125,9 @@ export function LinkButton({
       href={href}
       className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-lg transition-colors",
-        size === "sm" ? "min-h-8 px-2.5 text-xs" : "min-h-10 px-3.5 text-sm",
+        size === "sm"
+          ? "min-h-9 px-3 text-xs md:min-h-8 md:px-2.5"
+          : "min-h-11 px-4 text-sm md:min-h-10 md:px-3.5",
         BTN[variant ?? "secondary"],
         className,
       )}
@@ -159,8 +163,8 @@ export function CardHeader({
   id?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-      <h2 id={id} className="text-sm font-semibold">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line px-4 py-3">
+      <h2 id={id} className="min-w-0 text-sm font-semibold">
         {title}
       </h2>
       {action}
@@ -219,7 +223,7 @@ export function Field({
 }
 
 const CONTROL =
-  "min-h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg placeholder:text-subtle hover:border-subtle";
+  "min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-fg md:min-h-10 md:text-sm placeholder:text-subtle hover:border-subtle";
 
 export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(CONTROL, className)} {...p} />;

@@ -444,7 +444,11 @@ describe("the main draft prefers a source that has something to say", () => {
           link: "https://a.example.com/1",
           summary: "",
         }),
-        item({ title: "Gemini Helium launches for AI work", link: "https://b.example.org/2", summary: "" }),
+        item({
+          title: "Gemini Helium launches for AI work",
+          link: "https://b.example.org/2",
+          summary: "",
+        }),
       ],
       ["AI"],
       NOW,

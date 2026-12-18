@@ -12,7 +12,7 @@ const SECTIONS = [
 ];
 
 async function openNav(page: Page, name: string) {
-  const menu = page.getByRole("button", { name: "Open menu" });
+  const menu = page.getByRole("button", { name: "More" });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
 }
@@ -50,7 +50,9 @@ test("an automation can be created, paused and resumed, and it shows everywhere"
 
   await openNav(page, "Automations");
   await page.getByLabel("Search automations").fill("E2E digest");
-  const row = page.getByRole("row").filter({ hasText: "E2E digest" });
+  const row = page
+    .locator('[data-testid="automation-item"]:visible')
+    .filter({ hasText: "E2E digest" });
   await expect(row.getByText("Paused", { exact: true })).toBeVisible();
   await row.getByRole("button", { name: "Resume" }).click();
   await expect(row.getByText("Active", { exact: true })).toBeVisible();
@@ -63,12 +65,14 @@ test("an automation can be created, paused and resumed, and it shows everywhere"
 test("search and filter the automations list, with an empty state", async ({ page }) => {
   await page.goto("/automations");
   await page.getByLabel("Filter by status").selectOption("PAUSED");
-  await expect(page.getByText("Evening Build-in-Public Post")).toBeVisible();
-  await expect(page.getByText("Weekly Research Digest")).toHaveCount(0);
+  await expect(
+    page.getByText("Evening Build-in-Public Post").locator("visible=true"),
+  ).toBeVisible();
+  await expect(page.getByText("Weekly Research Digest").locator("visible=true")).toHaveCount(0);
   await page.getByLabel("Search automations").fill("zzz-nothing");
-  await expect(page.getByText("No automations match")).toBeVisible();
+  await expect(page.getByText("No automations match").locator("visible=true")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await expect(page.getByText("Weekly Research Digest")).toBeVisible();
+  await expect(page.getByText("Weekly Research Digest").locator("visible=true")).toBeVisible();
 });
 
 test("activity can be filtered, and a failure can be understood and retried", async ({ page }) => {
@@ -232,7 +236,7 @@ test("the theme can be changed from the command palette", async ({ page, isMobil
 test("executions lists runs, filters them and opens one", async ({ page }) => {
   await page.goto("/executions");
   await expect(page.getByRole("heading", { level: 1, name: "Executions" })).toBeVisible();
-  const rows = page.getByRole("row");
+  const rows = page.locator('[data-testid="execution-item"]:visible');
   await expect(rows.filter({ hasText: "Failed" }).first()).toBeVisible();
   await page.getByLabel("Filter by status").selectOption("FAILED");
   await expect(rows.filter({ hasText: "Completed" })).toHaveCount(0);
@@ -292,12 +296,19 @@ test("a monthly spending limit can be set, warns, and stops runs", async ({ page
   await expect(page.getByRole("alert").filter({ hasText: "spending limit reached" })).toBeVisible();
 
   await page.goto("/automations");
-  const row = page.getByRole("row").filter({ hasText: "Docs Link Health Check" });
+  const row = page
+    .locator('[data-testid="automation-item"]:visible')
+    .filter({ hasText: "Docs Link Health Check" });
   await row.getByRole("link", { name: "Open" }).click();
   await page.getByRole("button", { name: /Run now/ }).click();
   await expect(page.getByText(/Run started/)).toBeVisible();
   await page.goto("/executions");
-  await expect(page.getByText(/monthly spending limit is reached/).first()).toBeVisible();
+  await expect(
+    page
+      .getByText(/monthly spending limit is reached/)
+      .locator("visible=true")
+      .first(),
+  ).toBeVisible();
 
   await page.goto("/settings");
   await page.getByLabel("Limit per month (US dollars)").fill("");
@@ -307,7 +318,7 @@ test("a monthly spending limit can be set, warns, and stops runs", async ({ page
 
 test("executions can be exported as CSV and JSON", async ({ page }) => {
   await page.goto("/executions");
-  await expect(page.getByRole("row").nth(1)).toBeVisible();
+  await expect(page.locator('[data-testid="execution-item"]:visible').first()).toBeVisible();
   const [csv] = await Promise.all([
     page.waitForEvent("download"),
     (async () => {
@@ -354,4 +365,89 @@ test("the digest email setting is saved", async ({ page }) => {
   await expect(page.getByText("Settings saved.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel(/Email me digests/)).toBeChecked();
+});
+
+const PHONE_PAGES = [
+  "/",
+  "/automations",
+  "/automations/auto-x",
+  "/automations/new",
+  "/executions",
+  "/activity",
+  "/schedules",
+  "/approvals",
+  "/approvals?id=appr-1",
+  "/integrations",
+  "/analytics",
+  "/settings",
+  "/runs/run-x-2",
+];
+
+test("on a phone no page scrolls sideways", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "phone only");
+  for (const path of PHONE_PAGES) {
+    await page.goto(path);
+    await page.waitForTimeout(400);
+    const [scroll, client] = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      document.documentElement.clientWidth,
+    ]);
+    expect(scroll, `${path} is wider than the screen`).toBeLessThanOrEqual(client);
+  }
+});
+
+test("on a phone the bottom tabs navigate and More opens the full menu", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "phone only");
+  await page.goto("/");
+  const tabs = page.getByRole("navigation", { name: "Quick navigation" });
+  await expect(tabs).toBeVisible();
+  await tabs.getByRole("link", { name: "Automations" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Automations" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await tabs.getByRole("link", { name: /Approvals/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Approvals" })).toBeVisible();
+  await tabs.getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Schedules" })).toBeVisible();
+});
+
+test("on a phone an automation can be run from the list", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "phone only");
+  await page.goto("/automations");
+  const card = page
+    .locator('[data-testid="automation-item"]:visible')
+    .filter({ hasText: "Docs Link Health Check" });
+  await card.getByRole("button", { name: /Run .* now/ }).click();
+  await expect(page.getByText(/Docs Link Health Check: /)).toBeVisible();
+  await page.goto("/executions");
+  await expect(
+    page
+      .locator('[data-testid="execution-item"]:visible')
+      .filter({ hasText: "Docs Link Health Check" })
+      .first(),
+  ).toBeVisible();
+});
+
+test("on a phone the approve and reject buttons stay in reach", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "phone only");
+  await page.goto("/approvals?id=appr-1");
+  const approve = page.getByRole("button", { name: "Approve and publish" });
+  await expect(approve).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Reject" })).toBeInViewport();
+});
+
+test("the app uses the Nunito font", async ({ page }) => {
+  await page.goto("/");
+  const family = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+  expect(family).toContain("Nunito");
+  const loaded = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some((f) => f.family.includes("Nunito") && f.status === "loaded");
+  });
+  expect(loaded).toBe(true);
 });

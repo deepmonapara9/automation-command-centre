@@ -357,7 +357,7 @@ function Review({ detail }: { detail: ApprovalDetail }) {
           )}
 
           {pending ? (
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2 max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-md:z-20 max-md:flex-nowrap max-md:border-t max-md:border-line max-md:bg-surface/95 max-md:p-3 max-md:backdrop-blur">
               <Button
                 onClick={async () => {
                   if (await save()) toast.success("Draft saved.");
@@ -369,7 +369,12 @@ function Review({ detail }: { detail: ApprovalDetail }) {
               <Button variant="danger" onClick={() => setRejectOpen(true)} disabled={busy}>
                 Reject
               </Button>
-              <Button variant="primary" onClick={approve} disabled={busy || problems.length > 0}>
+              <Button
+                variant="primary"
+                className="max-md:flex-1"
+                onClick={approve}
+                disabled={busy || problems.length > 0}
+              >
                 {a.demo ? "Approve and publish" : "Approve"}
               </Button>
             </div>

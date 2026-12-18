@@ -17,6 +17,7 @@ import { isDemo } from "@/lib/supabase/config";
 import { pct, relative, formatDateTime } from "@/lib/format";
 import { AUTOMATION_STATUS } from "@/lib/status";
 import { useAttention } from "@/features/attention/use-attention";
+import { RunNowButton } from "@/features/automations/run-now-button";
 import { useRunHref } from "@/hooks/use-run-href";
 import { cn } from "@/lib/cn";
 import { SpendBanner } from "@/features/spending/spending";
@@ -248,7 +249,7 @@ export function Overview() {
 
             <NeedsAttention />
             <RunsChart />
-            <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+            <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr] [&>*]:min-w-0">
               <Card aria-labelledby="recent-h">
                 <CardHeader
                   id="recent-h"
@@ -330,10 +331,10 @@ export function Overview() {
                   ) : (
                     <ul className="divide-y divide-line">
                       {d.activeList.map((a) => (
-                        <li key={a.id}>
+                        <li key={a.id} className="flex items-center gap-2 pr-3">
                           <Link
                             href={`/automations/${a.id}`}
-                            className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-raised/50"
+                            className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 hover:bg-raised/50"
                           >
                             <span className="min-w-0">
                               <span className="block truncate text-sm font-medium">{a.name}</span>
@@ -345,6 +346,7 @@ export function Overview() {
                             </span>
                             <StatusBadge {...AUTOMATION_STATUS[a.status]} />
                           </Link>
+                          <RunNowButton automation={a} />
                         </li>
                       ))}
                     </ul>

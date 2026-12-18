@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import type { AutomationStatus } from "@acc/contracts";
+import type { Automation, AutomationStatus } from "@acc/contracts";
+import { RunNowButton } from "./run-now-button";
 import { Search } from "lucide-react";
 import {
   Async,
@@ -24,7 +25,6 @@ import { AUTOMATION_STATUS, RUN_STATUS } from "@/lib/status";
 export function AutomationsList() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<AutomationStatus | "">("");
-  const toast = useToast();
   const q = useQuery(
     (r) => r.automations.list({ query, status: status || undefined }),
     [query, status],
@@ -112,7 +112,49 @@ export function AutomationsList() {
             ) : undefined
           }
         >
-          <div className="overflow-x-auto">
+          <ul className="divide-y divide-line md:hidden">
+            {q.data?.map((a) => {
+              const lr = lastRun(a.id);
+              return (
+                <li key={a.id} data-testid="automation-item" className="space-y-3 p-4">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <Link
+                        href={`/automations/${a.id}`}
+                        className="text-base font-semibold hover:text-accent"
+                      >
+                        {a.name}
+                      </Link>
+                      <StatusBadge {...AUTOMATION_STATUS[a.status]} />
+                    </div>
+                    <p className="mt-0.5 text-sm text-muted">{a.description}</p>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                    <dt className="text-subtle">Trigger</dt>
+                    <dd>{a.schedule ? a.schedule.label : "On demand"}</dd>
+                    <dt className="text-subtle">Next run</dt>
+                    <dd>{a.status === "ACTIVE" && a.nextRunAt ? relative(a.nextRunAt) : "—"}</dd>
+                    <dt className="text-subtle">Last run</dt>
+                    <dd>
+                      {lr ? (
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <StatusBadge {...RUN_STATUS[lr.status]} />
+                          <span className="text-xs text-subtle">
+                            {relative(lr.startedAt ?? lr.createdAt)}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-subtle">No runs</span>
+                      )}
+                    </dd>
+                  </dl>
+                  {a.demo && <DemoBadge />}
+                  <RowActions a={a} wide />
+                </li>
+              );
+            })}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[820px] text-left text-sm">
               <thead>
                 <tr className="border-b border-line text-xs font-medium text-muted">
@@ -140,7 +182,11 @@ export function AutomationsList() {
                 {q.data?.map((a) => {
                   const lr = lastRun(a.id);
                   return (
-                    <tr key={a.id} className="transition-colors hover:bg-raised">
+                    <tr
+                      key={a.id}
+                      data-testid="automation-item"
+                      className="transition-colors hover:bg-raised"
+                    >
                       <td className="max-w-72 px-4 py-3">
                         <div className="flex items-center gap-2">
                           <Link
@@ -175,37 +221,7 @@ export function AutomationsList() {
                         <StatusBadge {...AUTOMATION_STATUS[a.status]} />
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex justify-end gap-1.5">
-                          {a.status === "ACTIVE" && (
-                            <Button
-                              size="sm"
-                              onClick={async () => {
-                                const r = await repos.automations.pause(a.id);
-                                r.ok
-                                  ? toast.success(`Paused “${a.name}”.`)
-                                  : toast.error(r.message);
-                              }}
-                            >
-                              Pause
-                            </Button>
-                          )}
-                          {a.status === "PAUSED" && (
-                            <Button
-                              size="sm"
-                              onClick={async () => {
-                                const r = await repos.automations.resume(a.id);
-                                r.ok
-                                  ? toast.success(`Resumed “${a.name}”.`)
-                                  : toast.error(r.message);
-                              }}
-                            >
-                              Resume
-                            </Button>
-                          )}
-                          <LinkButton href={`/automations/${a.id}`} size="sm">
-                            Open
-                          </LinkButton>
-                        </div>
+                        <RowActions a={a} />
                       </td>
                     </tr>
                   );
@@ -216,5 +232,49 @@ export function AutomationsList() {
         </Async>
       </Card>
     </>
+  );
+}
+
+/** Run now, Pause or Resume, and Open. On a phone they stretch to fill the row so they are easy to hit. */
+function RowActions({
+  a,
+  wide,
+}: {
+  a: Pick<Automation, "id" | "name" | "status">;
+  wide?: boolean;
+}) {
+  const toast = useToast();
+  const grow = wide ? "flex-1" : "";
+  return (
+    <div className={wide ? "flex flex-wrap gap-2" : "flex justify-end gap-1.5"}>
+      <RunNowButton automation={a} variant={wide ? "primary" : "secondary"} className={grow} />
+      {a.status === "ACTIVE" && (
+        <Button
+          size="sm"
+          className={grow}
+          onClick={async () => {
+            const r = await repos.automations.pause(a.id);
+            r.ok ? toast.success(`Paused “${a.name}”.`) : toast.error(r.message);
+          }}
+        >
+          Pause
+        </Button>
+      )}
+      {a.status === "PAUSED" && (
+        <Button
+          size="sm"
+          className={grow}
+          onClick={async () => {
+            const r = await repos.automations.resume(a.id);
+            r.ok ? toast.success(`Resumed “${a.name}”.`) : toast.error(r.message);
+          }}
+        >
+          Resume
+        </Button>
+      )}
+      <LinkButton href={`/automations/${a.id}`} size="sm" className={grow}>
+        Open
+      </LinkButton>
+    </div>
   );
 }

@@ -62,7 +62,7 @@
   --color-danger: var(--danger);
   --color-overlay: var(--overlay);
   --shadow-card: var(--shadow);
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Nunito Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -71,7 +71,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -129,4 +129,32 @@ body {
 }
 .overlay-in {
   animation: fade-in 0.2s ease-out;
+}
+
+/* Phones: slightly larger type, no double-tap zoom delay, no grey tap flash, room for the home bar. */
+@media (max-width: 767px) {
+  html,
+  body {
+    font-size: 16px;
+  }
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+a,
+select,
+input,
+textarea,
+summary {
+  touch-action: manipulation;
+}
+textarea {
+  font-size: 16px;
+}
+@media (min-width: 768px) {
+  textarea {
+    font-size: inherit;
+  }
 }

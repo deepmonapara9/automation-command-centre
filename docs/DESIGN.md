@@ -29,3 +29,13 @@ Shared components: `components/ui.tsx` (Button, IconButton, Card, PageHeader, St
 Pages: Overview, Automations (table), Executions (runs table + Activity timeline tab), Schedules,
 Approvals, Integrations, Analytics, Settings. Nothing is invented: every number comes from the repositories.
 Not built because the product has no such capability: AI Assistant, Team, Billing, "time saved".
+
+## Font
+Nunito (variable), self-hosted from the `@fontsource-variable/nunito` package, replacing Inter. Mono stays Geist Mono. Base size 15px, 16px on phones (so form fields never trigger the iOS zoom).
+
+## Phones (under 768px)
+- Bottom tab bar: Home, Automations, Approvals (with a pending count), Runs, and More, which opens the full menu. It respects the home-bar safe area.
+- Tables become cards (Automations, Executions, Analytics per automation). Every automation card has Run now, Pause or Resume, and Open as full-width buttons. Run now is also on Overview.
+- Approvals keep Save draft, Reject and Approve fixed above the tab bar.
+- Touch targets are at least 44px tall; controls are 16px text; toasts appear at the top so they never cover the tabs.
+- A browser test opens every page at phone width and fails if anything scrolls sideways.
