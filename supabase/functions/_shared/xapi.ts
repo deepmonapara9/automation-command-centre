@@ -151,7 +151,7 @@ export type PostOutcome =
   // X refused: the post is certainly not live, so it is safe to retry later.
   | {
       kind: "rejected";
-      reason: "auth" | "rate" | "duplicate" | "forbidden" | "invalid";
+      reason: "auth" | "rate" | "duplicate" | "forbidden" | "credits" | "invalid";
       message: string;
     }
   // We cannot tell whether it went out (timeout, server error, odd reply). Never retry blindly.
@@ -181,6 +181,7 @@ export async function createPost(
   const body = (await res.json().catch(() => null)) as {
     data?: { id?: string };
     detail?: string;
+    title?: string;
   } | null;
   if (res.status === 200 || res.status === 201) {
     const id = body?.data?.id;
@@ -188,11 +189,22 @@ export async function createPost(
       ? { kind: "posted", id, url: `https://x.com/${username}/status/${id}` }
       : { kind: "unknown", message: "X accepted the request but returned no post id." };
   }
+  // X's short error title (for example "Payment Required") is public and safe to show. The body is not shown.
+  const note =
+    typeof body?.title === "string" && body.title.length <= 60
+      ? ` (${body.title.replace(/[^\w .,'-]/g, "")})`
+      : "";
   if (res.status === 401)
     return {
       kind: "rejected",
       reason: "auth",
       message: "X rejected the access token. Reconnect X, then retry.",
+    };
+  if (res.status === 402)
+    return {
+      kind: "rejected",
+      reason: "credits",
+      message: `X says this developer account has no credits${note}. Add credits in the X Developer Portal, then retry.`,
     };
   if (res.status === 429)
     return {
@@ -205,16 +217,20 @@ export async function createPost(
       ? {
           kind: "rejected",
           reason: "duplicate",
-          message: "X refused the post as a duplicate of a recent one.",
+          message: `X refused the post as a duplicate of a recent one${note}.`,
         }
       : {
           kind: "rejected",
           reason: "forbidden",
-          message: "X refused the post. Check the app's permissions and credits.",
+          message: `X refused the post (HTTP 403)${note}. Check the app's permissions and credits.`,
         };
   }
   if (res.status >= 400 && res.status < 500)
-    return { kind: "rejected", reason: "invalid", message: "X refused the post." };
+    return {
+      kind: "rejected",
+      reason: "invalid",
+      message: `X refused the post (HTTP ${res.status})${note}.`,
+    };
   return {
     kind: "unknown",
     message: "X had an error, so it is not clear whether the post went out.",

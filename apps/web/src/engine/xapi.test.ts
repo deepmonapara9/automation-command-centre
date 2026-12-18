@@ -122,6 +122,21 @@ describe("createPost: every X answer is classified as posted, rejected or unknow
     });
     expect(await post(reply(400, {}))).toMatchObject({ kind: "rejected", reason: "invalid" });
   });
+  it("names the no-credits case, and says which HTTP status and title X gave for anything else", async () => {
+    expect(await post(reply(402, { title: "Payment Required" }))).toMatchObject({
+      kind: "rejected",
+      reason: "credits",
+      message: expect.stringContaining("no credits (Payment Required)"),
+    });
+    const other = (await post(
+      reply(422, { title: "Unprocessable Entity", detail: "SECRET-LOOKING-RAW-DETAIL" }),
+    )) as { message: string };
+    expect(other.message).toBe("X refused the post (HTTP 422) (Unprocessable Entity).");
+    expect(other.message).not.toContain("SECRET-LOOKING");
+    expect(((await post(reply(400, {}))) as { message: string }).message).toBe(
+      "X refused the post (HTTP 400).",
+    );
+  });
   it("unknown: a server error, a network error or an odd success may mean it is live", async () => {
     expect(((await post(reply(500, {}))) as { kind: string }).kind).toBe("unknown");
     expect(((await post(reply(503, {}))) as { kind: string }).kind).toBe("unknown");
