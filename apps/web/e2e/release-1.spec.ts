@@ -203,3 +203,76 @@ test("the run inspector has its own link and shows every simulated item labelled
   await page.goto("/runs/does-not-exist");
   await expect(page.getByText("Run not found")).toBeVisible();
 });
+
+test("the theme can be switched, is remembered, and the palette can change it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Evening Build-in-Public Post").first()).toBeVisible();
+  await page.getByRole("button", { name: "Change theme" }).click();
+  await page.getByRole("menuitem", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Change theme" }).click();
+  await page.getByRole("menuitem", { name: "Light" }).click();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+});
+
+test("the theme can be changed from the command palette", async ({ page, isMobile }) => {
+  test.skip(!!isMobile, "keyboard shortcut");
+  await page.goto("/");
+  await expect(page.getByText("Evening Build-in-Public Post").first()).toBeVisible();
+  await page.keyboard.press("Control+K");
+  await page.getByRole("combobox", { name: "Search commands" }).fill("theme dark");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+});
+
+test("executions lists runs, filters them and opens one", async ({ page }) => {
+  await page.goto("/executions");
+  await expect(page.getByRole("heading", { level: 1, name: "Executions" })).toBeVisible();
+  const rows = page.getByRole("row");
+  await expect(rows.filter({ hasText: "Failed" }).first()).toBeVisible();
+  await page.getByLabel("Filter by status").selectOption("FAILED");
+  await expect(rows.filter({ hasText: "Completed" })).toHaveCount(0);
+  await page.getByLabel("Search executions").fill("zzz-nothing");
+  await expect(page.getByText("No executions match")).toBeVisible();
+  await page.getByLabel("Search executions").fill("");
+  await rows.filter({ hasText: "Failed" }).first().getByRole("link").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(/run=/);
+});
+
+test("schedules lists scheduled automations and pauses one", async ({ page }) => {
+  await page.goto("/schedules");
+  await expect(page.getByRole("heading", { level: 1, name: "Schedules" })).toBeVisible();
+  const item = page.getByRole("listitem").filter({ hasText: "Weekly Research Digest" });
+  await expect(item).toBeVisible();
+  await item.getByRole("button", { name: "Pause" }).click();
+  await expect(item.getByRole("button", { name: "Resume" })).toBeVisible();
+  await item.getByRole("button", { name: "Resume" }).click();
+  await expect(item.getByRole("button", { name: "Pause" })).toBeVisible();
+});
+
+test("the bell lists what needs attention and links to it", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Evening Build-in-Public Post").first()).toBeVisible();
+  await page.getByRole("button", { name: /Notifications, \d+ need attention/ }).click();
+  await expect(page.getByText("Approval waiting: Evening Build-in-Public Post")).toBeVisible();
+  await page
+    .getByRole("link", { name: /Evening Build-in-Public Post/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/approvals/);
+});
+
+test("the sidebar collapses and stays collapsed", async ({ page, isMobile }) => {
+  test.skip(!!isMobile, "the sidebar is a drawer on phones");
+  await page.goto("/");
+  await expect(page.getByText("Evening Build-in-Public Post").first()).toBeVisible();
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+});
