@@ -40,7 +40,7 @@ function Json({ value }: { value: unknown }) {
 function StepRow({ step, latest }: { step: ExecutionStep; latest: boolean }) {
   const s = STEP_STATUS[step.status];
   return (
-    <li className="relative pl-7">
+    <li className="relative pl-7 before:absolute before:bottom-[-1rem] before:left-[7px] before:top-6 before:w-px before:bg-line last:before:hidden">
       <span className="absolute left-0 top-0.5">{STEP_ICON[step.status]}</span>
       <details className="group" open={step.status === "FAILED" && latest}>
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-md py-0.5">
@@ -52,7 +52,16 @@ function StepRow({ step, latest }: { step: ExecutionStep; latest: boolean }) {
           )}
           <StatusBadge tone={s.tone} label={s.label} />
           {!latest && <span className="text-xs text-subtle">earlier attempt, kept</span>}
-          <Mono className="ml-auto text-subtle">{step.type}</Mono>
+          {step.startedAt && step.completedAt && (
+            <Mono className="ml-auto text-muted">
+              {duration(new Date(step.completedAt).getTime() - new Date(step.startedAt).getTime())}
+            </Mono>
+          )}
+          <Mono
+            className={step.startedAt && step.completedAt ? "text-subtle" : "ml-auto text-subtle"}
+          >
+            {step.type}
+          </Mono>
         </summary>
         <div className="mt-2 space-y-2 pb-1">
           <p className="text-xs text-subtle">
