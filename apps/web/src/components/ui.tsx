@@ -62,8 +62,8 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const BTN = {
-  primary: "bg-accent text-accent-fg hover:bg-accent/90 font-semibold",
-  secondary: "border border-line bg-raised text-fg hover:border-subtle",
+  primary: "bg-primary text-primary-fg hover:opacity-90 font-medium",
+  secondary: "border border-line bg-surface text-fg shadow-card hover:bg-raised",
   ghost: "text-muted hover:bg-raised hover:text-fg",
   danger: "border border-danger/40 text-danger hover:bg-danger/10",
 };
@@ -80,6 +80,28 @@ export function Button({ variant = "secondary", size = "md", className, type, ..
       )}
       {...p}
     />
+  );
+}
+
+/** A square icon-only button. It always has an accessible name. */
+export function IconButton({
+  label,
+  className,
+  children,
+  ...p
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className={cn(
+        "inline-flex size-9 items-center justify-center rounded-lg text-muted transition-colors duration-150 hover:bg-raised hover:text-fg disabled:opacity-50",
+        className,
+      )}
+      {...p}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -121,7 +143,9 @@ export function Card({
   as?: "section" | "div" | "article";
 }) {
   return (
-    <Tag className={cn("rounded-xl border border-line bg-surface", className)}>{children}</Tag>
+    <Tag className={cn("rounded-xl border border-line bg-surface shadow-card", className)}>
+      {children}
+    </Tag>
   );
 }
 
@@ -154,10 +178,10 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-0.5 max-w-2xl text-sm text-muted">{description}</p>}
+        <h1 className="text-[28px] font-semibold leading-9 tracking-tight">{title}</h1>
+        {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
@@ -195,7 +219,7 @@ export function Field({
 }
 
 const CONTROL =
-  "min-h-10 w-full rounded-lg border border-line bg-bg px-3 text-sm text-fg placeholder:text-subtle hover:border-subtle";
+  "min-h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg placeholder:text-subtle hover:border-subtle";
 
 export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(CONTROL, className)} {...p} />;
@@ -288,7 +312,7 @@ export function Modal({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay overlay-in" />
         <Dialog.Content
           aria-describedby={description ? undefined : undefined}
           className="fixed left-1/2 top-[8vh] z-50 max-h-[84vh] w-[min(560px,calc(100vw-1.5rem))] -translate-x-1/2 overflow-auto rounded-xl border border-line bg-surface p-5 shadow-2xl"

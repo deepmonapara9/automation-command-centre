@@ -74,7 +74,7 @@ export function LoginForm({ enabled }: { enabled: boolean }) {
         <div className="flex items-center gap-2.5">
           <span
             aria-hidden
-            className="grid size-9 place-items-center rounded-lg bg-accent text-accent-fg"
+            className="grid size-9 place-items-center rounded-lg bg-primary text-primary-fg"
           >
             <Sparkles className="size-5" />
           </span>
@@ -95,7 +95,7 @@ export function LoginForm({ enabled }: { enabled: boolean }) {
               </p>
               <Link
                 href="/"
-                className="inline-flex min-h-10 items-center rounded-lg bg-accent px-3.5 font-semibold text-accent-fg"
+                className="inline-flex min-h-10 items-center rounded-lg bg-primary px-3.5 font-medium text-primary-fg"
               >
                 Open the demo
               </Link>

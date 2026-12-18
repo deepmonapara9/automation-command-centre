@@ -8,6 +8,7 @@ import { useToast } from "@/components/toast";
 import { repos, useQuery } from "@/hooks/use-query";
 import { NAV } from "@/components/nav";
 import { cn } from "@/lib/cn";
+import { useTheme } from "@/lib/theme";
 
 type Cmd = { id: string; label: string; hint: string; run: () => void | Promise<void> };
 
@@ -20,6 +21,7 @@ function PaletteBody({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const [, setTheme] = useTheme();
   const [q, setQ] = useState("");
   const [index, setIndex] = useState(0);
   const autos = useQuery((r) => r.automations.list(), []);
@@ -34,6 +36,19 @@ function PaletteBody({
         run: go(n.href),
       })),
       { id: "create", label: "Create automation", hint: "Create", run: go("/automations/new") },
+      {
+        id: "theme-light",
+        label: "Theme: Light",
+        hint: "Preferences",
+        run: () => setTheme("light"),
+      },
+      { id: "theme-dark", label: "Theme: Dark", hint: "Preferences", run: () => setTheme("dark") },
+      {
+        id: "theme-system",
+        label: "Theme: System",
+        hint: "Preferences",
+        run: () => setTheme("system"),
+      },
     ];
     for (const a of autos.data ?? []) {
       list.push({
@@ -64,7 +79,7 @@ function PaletteBody({
         });
     }
     return list;
-  }, [autos.data, router, toast]);
+  }, [autos.data, router, toast, setTheme]);
 
   const results = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -110,7 +125,7 @@ function PaletteBody({
               void choose(results[index]);
             }
           }}
-          placeholder="Navigate, create, pause or resume…"
+          placeholder="Search, run a command or describe an automation…"
           className="min-h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
         />
       </div>
@@ -134,7 +149,7 @@ function PaletteBody({
         ))}
         {results.length === 0 && (
           <li className="px-3 py-3 text-sm text-muted">
-            No match. Press Enter to treat this as an instruction for a new automation.
+            No match. Press Enter to treat this as a description of an automation to create.
           </li>
         )}
       </ul>
@@ -154,7 +169,7 @@ export function CommandPalette({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay overlay-in" />
         <Dialog.Content className="fixed left-1/2 top-[12vh] z-50 w-[min(560px,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <Dialog.Description className="sr-only">

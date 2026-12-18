@@ -15,7 +15,7 @@ export function RunDrawer({ runId, onClose }: { runId: string | null; onClose: (
   return (
     <Dialog.Root open={!!runId} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay overlay-in" />
         <Dialog.Content className="drawer-in fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-bg md:w-[600px]">
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <Dialog.Title className="text-base font-semibold">Run inspector</Dialog.Title>

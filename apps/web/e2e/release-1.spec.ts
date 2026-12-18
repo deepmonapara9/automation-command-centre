@@ -3,7 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 const SECTIONS = [
   "Overview",
   "Automations",
-  "Activity",
+  "Executions",
+  "Schedules",
   "Approvals",
   "Integrations",
   "Analytics",
@@ -49,12 +50,13 @@ test("an automation can be created, paused and resumed, and it shows everywhere"
 
   await openNav(page, "Automations");
   await page.getByLabel("Search automations").fill("E2E digest");
-  const row = page.getByRole("listitem").filter({ hasText: "E2E digest" });
+  const row = page.getByRole("row").filter({ hasText: "E2E digest" });
   await expect(row.getByText("Paused", { exact: true })).toBeVisible();
   await row.getByRole("button", { name: "Resume" }).click();
   await expect(row.getByText("Active", { exact: true })).toBeVisible();
 
-  await openNav(page, "Activity");
+  await openNav(page, "Executions");
+  await page.getByRole("link", { name: "Activity timeline" }).click();
   await expect(page.getByText("Resumed “E2E digest”").first()).toBeVisible();
 });
 
@@ -148,10 +150,13 @@ test("the command palette navigates and pauses", async ({ page, isMobile }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Analytics" })).toBeVisible();
 });
 
-test("a plain-language instruction proposes a labelled demo plan", async ({ page }) => {
+test("a plain-language instruction proposes a labelled demo plan", async ({ page, isMobile }) => {
+  test.skip(!!isMobile, "keyboard shortcut");
   await page.goto("/");
+  await expect(page.getByText("Evening Build-in-Public Post").first()).toBeVisible();
+  await page.keyboard.press("Control+K");
   await page
-    .getByLabel("Describe what you want to automate")
+    .getByRole("combobox", { name: "Search commands" })
     .fill("post AI news on X every weekday");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Proposed plan" });

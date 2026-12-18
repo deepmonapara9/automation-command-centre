@@ -1,19 +1,44 @@
 import {
-  Activity,
   BarChart3,
   Bot,
+  CalendarClock,
   CheckSquare,
   LayoutDashboard,
+  Play,
   Plug,
   Settings,
+  type LucideIcon,
 } from "lucide-react";
 
-export const NAV = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
-  { href: "/automations", label: "Automations", icon: Bot },
-  { href: "/activity", label: "Activity", icon: Activity },
-  { href: "/approvals", label: "Approvals", icon: CheckSquare },
-  { href: "/integrations", label: "Integrations", icon: Plug },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/settings", label: "Settings", icon: Settings },
-] as const;
+export type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Other paths that belong to this item, so it stays highlighted there. */
+  also?: string[];
+};
+
+export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Workspace",
+    items: [
+      { href: "/", label: "Overview", icon: LayoutDashboard },
+      { href: "/automations", label: "Automations", icon: Bot },
+      { href: "/executions", label: "Executions", icon: Play, also: ["/activity", "/runs"] },
+      { href: "/approvals", label: "Approvals", icon: CheckSquare },
+      { href: "/schedules", label: "Schedules", icon: CalendarClock },
+      { href: "/integrations", label: "Integrations", icon: Plug },
+    ],
+  },
+  { label: "Insights", items: [{ href: "/analytics", label: "Analytics", icon: BarChart3 }] },
+  { label: "Preferences", items: [{ href: "/settings", label: "Settings", icon: Settings }] },
+];
+
+export const NAV: NavItem[] = NAV_SECTIONS.flatMap((s) => s.items);
+
+export function isActive(pathname: string, item: NavItem): boolean {
+  const paths = [item.href, ...(item.also ?? [])];
+  return paths.some((p) =>
+    p === "/" ? pathname === "/" : pathname === p || pathname.startsWith(`${p}/`),
+  );
+}

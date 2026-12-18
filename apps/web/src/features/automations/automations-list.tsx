@@ -112,67 +112,107 @@ export function AutomationsList() {
             ) : undefined
           }
         >
-          <ul className="divide-y divide-line">
-            {q.data?.map((a) => {
-              const lr = lastRun(a.id);
-              return (
-                <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                  <div className="min-w-0 flex-1 basis-64">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        href={`/automations/${a.id}`}
-                        className="font-medium hover:text-accent hover:underline"
-                      >
-                        {a.name}
-                      </Link>
-                      {a.demo && <DemoBadge />}
-                    </div>
-                    <p className="text-xs text-subtle">
-                      {a.schedule
-                        ? `${a.schedule.label} (${a.schedule.timezone})`
-                        : "Runs on demand"}
-                      {a.nextRunAt && ` · next ${relative(a.nextRunAt)}`}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <StatusBadge {...AUTOMATION_STATUS[a.status]} />
-                    {lr ? (
-                      <StatusBadge {...RUN_STATUS[lr.status]} />
-                    ) : (
-                      <span className="text-xs text-subtle">No runs</span>
-                    )}
-                  </div>
-                  <div className="flex gap-1.5">
-                    {a.status === "ACTIVE" && (
-                      <Button
-                        size="sm"
-                        onClick={async () => {
-                          const r = await repos.automations.pause(a.id);
-                          r.ok ? toast.success(`Paused “${a.name}”.`) : toast.error(r.message);
-                        }}
-                      >
-                        Pause
-                      </Button>
-                    )}
-                    {a.status === "PAUSED" && (
-                      <Button
-                        size="sm"
-                        onClick={async () => {
-                          const r = await repos.automations.resume(a.id);
-                          r.ok ? toast.success(`Resumed “${a.name}”.`) : toast.error(r.message);
-                        }}
-                      >
-                        Resume
-                      </Button>
-                    )}
-                    <LinkButton href={`/automations/${a.id}`} size="sm">
-                      Open
-                    </LinkButton>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-line text-xs font-medium text-muted">
+                  <th scope="col" className="px-4 py-2.5">
+                    Automation
+                  </th>
+                  <th scope="col" className="px-4 py-2.5">
+                    Trigger
+                  </th>
+                  <th scope="col" className="px-4 py-2.5">
+                    Last run
+                  </th>
+                  <th scope="col" className="px-4 py-2.5">
+                    Next run
+                  </th>
+                  <th scope="col" className="px-4 py-2.5">
+                    Status
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-right">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {q.data?.map((a) => {
+                  const lr = lastRun(a.id);
+                  return (
+                    <tr key={a.id} className="transition-colors hover:bg-raised">
+                      <td className="max-w-72 px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <Link
+                            href={`/automations/${a.id}`}
+                            className="truncate font-medium hover:text-accent hover:underline"
+                          >
+                            {a.name}
+                          </Link>
+                          {a.demo && <DemoBadge />}
+                        </div>
+                        <p className="truncate text-xs text-subtle">{a.description}</p>
+                      </td>
+                      <td className="px-4 py-3 text-muted">
+                        {a.schedule ? a.schedule.label : "On demand"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {lr ? (
+                          <div className="flex flex-col items-start gap-1">
+                            <StatusBadge {...RUN_STATUS[lr.status]} />
+                            <span className="text-xs text-subtle">
+                              {relative(lr.startedAt ?? lr.createdAt)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-subtle">No runs</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted">
+                        {a.status === "ACTIVE" && a.nextRunAt ? relative(a.nextRunAt) : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge {...AUTOMATION_STATUS[a.status]} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1.5">
+                          {a.status === "ACTIVE" && (
+                            <Button
+                              size="sm"
+                              onClick={async () => {
+                                const r = await repos.automations.pause(a.id);
+                                r.ok
+                                  ? toast.success(`Paused “${a.name}”.`)
+                                  : toast.error(r.message);
+                              }}
+                            >
+                              Pause
+                            </Button>
+                          )}
+                          {a.status === "PAUSED" && (
+                            <Button
+                              size="sm"
+                              onClick={async () => {
+                                const r = await repos.automations.resume(a.id);
+                                r.ok
+                                  ? toast.success(`Resumed “${a.name}”.`)
+                                  : toast.error(r.message);
+                              }}
+                            >
+                              Resume
+                            </Button>
+                          )}
+                          <LinkButton href={`/automations/${a.id}`} size="sm">
+                            Open
+                          </LinkButton>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </Async>
       </Card>
     </>

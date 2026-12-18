@@ -5,6 +5,7 @@ import type { EventCategory } from "@acc/contracts";
 import { Async, Button, Card, EmptyState, Input, PageHeader, Select } from "@/components/ui";
 import { useQuery } from "@/hooks/use-query";
 import { EventList } from "./event-list";
+import { ViewTabs } from "@/features/executions/view-tabs";
 
 export function ActivityScreen() {
   const [automationId, setAutomationId] = useState("");
@@ -38,9 +39,10 @@ export function ActivityScreen() {
   return (
     <>
       <PageHeader
-        title="Activity"
+        title="Executions"
         description="One timeline of everything that happened across all automations, newest first."
       />
+      <ViewTabs />
       <form
         className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6"
         onSubmit={(e) => e.preventDefault()}
