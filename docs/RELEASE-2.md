@@ -32,7 +32,9 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 - Not built: publishing to X (the run fails with `X_NOT_CONNECTED`, keeps the approved draft, and is retryable), AI drafting has not been run (needs `ANTHROPIC_API_KEY`), failure explanations, the Claude Code agent runner (needs somewhere to run).
 
 - X connection (built, not yet connected to a real account): the `x-oauth` Edge Function (start, X's callback, disconnect; PKCE; the fewest scopes), tokens in the vault only (`..._x_connection.sql`), and a Connect/Disconnect button on the Integrations page. Publishing is the shared, tested protocol in `supabase/functions/_shared/publish.ts`: claim the draft once, post exactly the approved text, classify X's answer as posted, rejected (safe to retry) or unknown (look at the account's recent posts; if the post is not found, stop and ask a person, never retry). Refreshes tokens that are about to expire.
-- **The publishing worker is in the repository but not yet deployed.** The deployed worker still fails at publish with "X is not connected". Deploy it, and set `X_CLIENT_ID` and `X_CLIENT_SECRET` as Edge Function secrets, then connect a test account and publish once, before relying on any of this.
+- **Deployed and verified so far:** the `x-oauth` and `worker` functions are live, and both X secrets are visible to the server (`/functions/v1/x-oauth?health` says `configured: true`). With a signed-in test user, "start" returns the right X sign-in address (your app's client id, only the 4 scopes, PKCE S256, the right return address, no secret in it). A sign-in state works once; a used, unknown or declined callback ends on the Integrations page with a clear message. With X not connected, an approved run fails at publish with "X is not connected", keeps the approved draft, and retries as attempt 2.
+- **Never exercised against the real X API:** the sign-in at X, the token exchange with a real code, token refresh, creating a post, and reading recent posts. All of it is covered with a fake X, none of it with the real one. The first real connection and post are the remaining test.
+- To try it for real: switch sign-in on in production (the two Supabase variables on Vercel, plus the Supabase Site URL and redirect URL, and an email sender), sign in, press Connect on the Integrations page, approve on X, create an automation, press Run now, approve the draft. Posts are real: use a test account.
 - Resolving an "unknown" outcome (confirm it posted, or confirm it did not) has no screen yet.
 
 ### How it was verified
@@ -46,7 +48,7 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 
 ## Next, in order
 
-1. Deploy the publishing worker, set the two X secrets, connect a test account and publish once for real. Needs sign-in switched on, because Connect needs a signed-in user.
+1. Connect a test X account and publish once for real (steps above). Needs sign-in switched on, because Connect needs a signed-in user.
 2. Set `ANTHROPIC_API_KEY` as an Edge Function secret to switch drafting from the template to Claude, then run it once and check the output.
 3. Switch sign-in on in production (set the two Supabase variables on Vercel, after the Supabase URL settings and an email sender are in place).
 4. Release 2 acceptance tests from the PRD (publish-once under a worker stop, two simultaneous decisions).

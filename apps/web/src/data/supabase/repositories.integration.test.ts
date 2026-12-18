@@ -189,15 +189,22 @@ describe.skipIf(!enabled)("real repositories against Supabase", () => {
     ]);
   });
 
-  it("user A: honest about what is not live yet, and the dashboard and analytics read", async () => {
+  it("user A: says plainly what is not live, lists integrations, and the dashboard and analytics read", async () => {
     const r = await signInAs("acc-test-a@example.invalid", env.ACC_TEST_A_PW!);
-    expect(r.capabilities.runNow).toBe(false);
-    expect(await r.automations.runNow(AUTO)).toMatchObject({ ok: false, error: "unavailable" });
-    expect(await r.runs.retry(RUN1)).toMatchObject({ ok: false, error: "unavailable" });
-    expect(await r.integrations.connect("x")).toMatchObject({ ok: false, error: "unavailable" });
+    expect(r.capabilities).toMatchObject({
+      runNow: true,
+      retry: true,
+      explainFailures: false,
+      connectIntegrations: true,
+    });
+    expect(await r.runs.explain(RUN1)).toMatchObject({ ok: false, error: "unavailable" });
     const integrations = await r.integrations.list();
     expect(integrations.map((i) => i.provider)).toEqual(["x", "github", "rss", "email", "slack"]);
-    expect(integrations.every((i) => !i.demo && !i.available)).toBe(true);
+    expect(integrations.every((i) => !i.demo)).toBe(true);
+    // X can be connected once the server has an X app; the rest are planned.
+    expect(integrations.filter((i) => i.available).map((i) => i.provider)).toEqual(["x"]);
+    expect(integrations.find((i) => i.provider === "github")!.unavailableReason).toBeTruthy();
+    expect(integrations.find((i) => i.provider === "x")!.status).toBe("DISCONNECTED");
 
     const dash = await r.analytics.dashboard();
     expect(dash.pendingApprovals).toBe(0);

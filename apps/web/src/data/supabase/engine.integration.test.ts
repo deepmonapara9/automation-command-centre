@@ -52,6 +52,8 @@ describe.skipIf(!enabled)("the run engine, end to end", () => {
   let runId = "";
 
   it("the scheduled run is waiting on an approval, drafted from real feeds", async () => {
+    // The cron may or may not have ticked yet. A tick is safe to repeat: one run per scheduled time.
+    await tick();
     const r = await signInAs("acc-test-a@example.invalid", env.ACC_TEST_A_PW!);
     const runs = await r.runs.list({ automationId: DUE });
     expect(runs).toHaveLength(1);
