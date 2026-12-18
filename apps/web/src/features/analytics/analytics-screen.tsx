@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { AnalyticsPeriod } from "@acc/contracts";
 import { Async, Card, CardHeader, DemoBadge, EmptyState, PageHeader } from "@/components/ui";
 import { useQuery } from "@/hooks/use-query";
+import { isDemo } from "@/lib/supabase/config";
 import { cn } from "@/lib/cn";
 import { duration, num, pct, usd } from "@/lib/format";
 
@@ -42,9 +43,11 @@ export function AnalyticsScreen() {
           </div>
         }
       />
-      <p className="mb-4 flex items-center gap-2 text-xs text-muted">
-        <DemoBadge /> Figures are computed from simulated runs.
-      </p>
+      {isDemo && (
+        <p className="mb-4 flex items-center gap-2 text-xs text-muted">
+          <DemoBadge /> Figures are computed from simulated runs.
+        </p>
+      )}
       <Async query={q} rows={8}>
         {d && (
           <div className="space-y-4">

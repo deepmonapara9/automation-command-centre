@@ -182,7 +182,12 @@ export function RunInspector({ runId }: { runId: string }) {
                     Cancel run
                   </Button>
                 )}
-                {run.status === "FAILED" && (
+                {run.status === "FAILED" && !repos.capabilities.retry && (
+                  <p className="self-center text-xs text-muted">
+                    {repos.capabilities.unavailableNote}
+                  </p>
+                )}
+                {run.status === "FAILED" && repos.capabilities.retry && (
                   <Button
                     variant="primary"
                     disabled={busy === "retry"}

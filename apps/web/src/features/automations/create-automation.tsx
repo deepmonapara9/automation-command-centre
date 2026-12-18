@@ -17,6 +17,7 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { repos, useQuery } from "@/hooks/use-query";
+import { isDemo } from "@/lib/supabase/config";
 import { cn } from "@/lib/cn";
 
 const ZONES = ["Asia/Kolkata", "UTC", "Europe/London", "America/New_York", "America/Los_Angeles"];
@@ -42,7 +43,7 @@ export function CreateAutomation() {
       <Async query={q} rows={5}>
         <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
           <Card>
-            <CardHeader title="1. Choose a template" action={<DemoBadge />} />
+            <CardHeader title="1. Choose a template" action={isDemo ? <DemoBadge /> : undefined} />
             <ul className="space-y-2 p-3" role="radiogroup" aria-label="Templates">
               {q.data?.map((t) => (
                 <li key={t.id}>
@@ -144,9 +145,7 @@ function SetupForm({ tpl }: { tpl: AutomationTemplate }) {
             : "No approval points."}
         </p>
         {tpl.integrations.includes("X") && (
-          <p className="mt-1 text-xs text-warning">
-            X must be connected before this can publish (demo connection).
-          </p>
+          <p className="mt-1 text-xs text-warning">X must be connected before this can publish.</p>
         )}
       </div>
       <Field label="Name" htmlFor="auto-name" error={nameError}>
@@ -193,9 +192,11 @@ function SetupForm({ tpl }: { tpl: AutomationTemplate }) {
         </div>
       )}
       <div className="flex flex-wrap justify-end gap-2 pt-1">
-        <Button disabled={busy} onClick={() => void submit(true)}>
-          Create and run once
-        </Button>
+        {repos.capabilities.runNow && (
+          <Button disabled={busy} onClick={() => void submit(true)}>
+            Create and run once
+          </Button>
+        )}
         <Button type="submit" variant="primary" disabled={busy}>
           Create and activate
         </Button>

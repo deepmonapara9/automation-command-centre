@@ -1,0 +1,513 @@
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import type {
+  AnalyticsPeriod,
+  Approval,
+  ApprovalDecisionError,
+  Automation,
+  AutomationDetail,
+  EventFilter,
+  Plan,
+  Repositories,
+  Result,
+  Run,
+  RunFilter,
+  UserSettings,
+} from "@acc/contracts";
+import { nextRunAt, planForTemplate, TEMPLATES, validatePlan } from "@acc/contracts";
+import { createClient } from "@/lib/supabase/browser";
+import { buildAnalytics, localDay } from "../analytics";
+import { dataVersion } from "../version";
+import {
+  mapApproval,
+  mapAutomation,
+  mapDraft,
+  mapEvent,
+  mapIntegrations,
+  mapRun,
+  mapStep,
+  type ApprovalRow,
+  type AutomationRow,
+  type DraftRow,
+  type EventRow,
+  type IntegrationRow,
+  type RunRow,
+  type StepRow,
+} from "./mappers";
+
+const RUN_SELECT = "*, automations(name), automation_versions(version)";
+const EVENT_SELECT = "*, automations(name)";
+const APPROVAL_SELECT = "*, automation_runs(automation_id, automations(name))";
+const NOT_LIVE =
+  "Running automations, retrying, failure explanations and the X connection arrive with the run engine. They are not live yet.";
+
+let client: SupabaseClient | null = null;
+const sb = (): SupabaseClient => (client ??= createClient());
+
+/** Our own database functions raise messages written for people. Anything else stays generic. */
+function problem(e: PostgrestError): { error: string; message: string } {
+  switch (e.code) {
+    case "22023":
+      return { error: "invalid", message: e.message };
+    case "P0002":
+      return { error: "not_found", message: e.message };
+    case "40001":
+      return { error: "stale", message: e.message };
+    case "28000":
+      return { error: "auth", message: "Your session has ended. Sign in again." };
+    default:
+      return { error: "failed", message: "Something went wrong. Try again." };
+  }
+}
+
+const ok = <T>(value: T) => ({ ok: true as const, value });
+const fail = <E extends string>(error: E, message: string) => ({
+  ok: false as const,
+  error,
+  message,
+});
+const failFrom = (e: PostgrestError) => {
+  const p = problem(e);
+  return fail(p.error, p.message);
+};
+
+/** A thrown error becomes the screen's error state, with nothing raw shown. */
+function check<T>(res: { data: T | null; error: PostgrestError | null }): T {
+  if (res.error) throw new Error("Could not load your data. Try again.");
+  return res.data as T;
+}
+
+const done = <T>(value: T): T => {
+  dataVersion.bump();
+  return value;
+};
+
+/** Token and cost totals per run, from usage records (written by the server). */
+async function usageByRun(runIds: string[]) {
+  const usage = new Map<string, { tokens: number; costUsd: number }>();
+  const xCost: Record<string, number> = {};
+  if (!runIds.length) return { usage, xCost };
+  const rows = check(
+    await sb()
+      .from("usage_records")
+      .select("run_id, provider, input_tokens, output_tokens, cost_usd")
+      .in("run_id", runIds),
+  ) as {
+    run_id: string;
+    provider: string;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    cost_usd: number | string | null;
+  }[];
+  for (const u of rows) {
+    const cost = Number(u.cost_usd ?? 0);
+    if (u.provider === "x") {
+      xCost[u.run_id] = (xCost[u.run_id] ?? 0) + cost;
+      continue;
+    }
+    const cur = usage.get(u.run_id) ?? { tokens: 0, costUsd: 0 };
+    cur.tokens += (u.input_tokens ?? 0) + (u.output_tokens ?? 0);
+    cur.costUsd += cost;
+    usage.set(u.run_id, cur);
+  }
+  return { usage, xCost };
+}
+
+async function loadRuns(
+  filter?: RunFilter,
+  since?: string,
+): Promise<{ runs: Run[]; xCost: Record<string, number> }> {
+  let q = sb()
+    .from("automation_runs")
+    .select(RUN_SELECT)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (filter?.automationId) q = q.eq("automation_id", filter.automationId);
+  if (filter?.status) q = q.eq("status", filter.status);
+  if (since) q = q.gte("created_at", since);
+  const rows = check(await q) as unknown as RunRow[];
+  const { usage, xCost } = await usageByRun(rows.map((r) => r.id));
+  return { runs: rows.map((r) => mapRun(r, usage.get(r.id))), xCost };
+}
+
+async function currentSettings(): Promise<UserSettings> {
+  const { data: auth } = await sb().auth.getUser();
+  if (!auth.user) throw new Error("Your session has ended. Sign in again.");
+  const row = check(
+    await sb()
+      .from("profiles")
+      .select("name, email, timezone, default_approval_expiry_hours")
+      .eq("id", auth.user.id)
+      .maybeSingle(),
+  ) as {
+    name: string | null;
+    email: string;
+    timezone: string;
+    default_approval_expiry_hours: number;
+  } | null;
+  if (!row) throw new Error("Could not load your profile. Try again.");
+  return {
+    name: row.name ?? row.email.split("@")[0] ?? "You",
+    email: row.email,
+    timezone: row.timezone,
+    requireApprovalForPublishing: true,
+    defaultApprovalExpiryHours: row.default_approval_expiry_hours,
+  };
+}
+
+async function settleExpired(): Promise<void> {
+  // Approvals past their time are settled before anything is read, so none shows as pending.
+  const { data } = await sb().rpc("expire_approvals");
+  if (typeof data === "number" && data > 0) dataVersion.bump();
+}
+
+const automationsRepo: Repositories["automations"] = {
+  async list(filter) {
+    let q = sb().from("automations").select("*").order("updated_at", { ascending: false });
+    if (filter?.status) q = q.eq("status", filter.status);
+    const text = filter?.query?.trim().replace(/[%,()*]/g, " ");
+    if (text) q = q.or(`name.ilike.%${text}%,description.ilike.%${text}%`);
+    const rows = check(await q) as unknown as AutomationRow[];
+    const runs = check(
+      await sb()
+        .from("automation_runs")
+        .select("id, automation_id")
+        .order("created_at", { ascending: false })
+        .limit(500),
+    ) as { id: string; automation_id: string }[];
+    const last = new Map<string, string>();
+    for (const r of runs) if (!last.has(r.automation_id)) last.set(r.automation_id, r.id);
+    return rows.map((r) => mapAutomation(r, last.get(r.id) ?? null));
+  },
+
+  async get(id): Promise<AutomationDetail | null> {
+    const row = check(
+      await sb().from("automations").select("*").eq("id", id).maybeSingle(),
+    ) as AutomationRow | null;
+    if (!row) return null;
+    const versions = check(
+      await sb()
+        .from("automation_versions")
+        .select("version, plan")
+        .eq("automation_id", id)
+        .order("version", { ascending: false }),
+    ) as { version: number; plan: Plan }[];
+    const active = versions.find((v) => v.version === row.active_version) ?? versions[0];
+    const { runs } = await loadRuns({ automationId: id });
+    const plan: Plan = active?.plan ?? {
+      version: 1,
+      trigger: { type: row.trigger_type },
+      steps: [],
+    };
+    return { automation: mapAutomation(row, runs[0]?.id ?? null), plan, runs };
+  },
+
+  async templates() {
+    return TEMPLATES;
+  },
+
+  async create(input) {
+    if (!input.name.trim()) return fail("invalid", "Give the automation a name.");
+    if (input.triggerType === "SCHEDULE" && !input.schedule)
+      return fail("invalid", "Choose a schedule.");
+    const tpl = TEMPLATES.find((t) => t.id === input.templateId);
+    if (!tpl) return fail("not_found", "Template not found.");
+    const plan = planForTemplate(tpl.id, {
+      type: input.triggerType,
+      cron: input.schedule?.cron,
+      timezone: input.schedule?.timezone,
+    });
+    if (!plan) return fail("not_found", "Template not found.");
+    const errors = validatePlan(plan);
+    if (errors.length) return fail("invalid", errors[0]!);
+    const next =
+      input.triggerType === "SCHEDULE" && input.schedule
+        ? nextRunAt(input.schedule.cron, input.schedule.timezone, new Date())
+        : null;
+    const res = await sb().rpc("create_automation", {
+      p_template: tpl.id,
+      p_name: input.name,
+      p_description: tpl.description,
+      p_trigger: input.triggerType,
+      p_schedule: input.schedule,
+      p_plan: plan,
+      p_next_run: next?.toISOString() ?? null,
+    });
+    if (res.error) return failFrom(res.error);
+    return done(ok(mapAutomation(res.data as AutomationRow, null)));
+  },
+
+  async pause(id, runPolicy = "finish") {
+    const res = await sb().rpc("set_automation_status", {
+      p_id: id,
+      p_action: "pause",
+      p_run_policy: runPolicy,
+    });
+    if (res.error) return failFrom(res.error);
+    return done(ok(mapAutomation(res.data as AutomationRow, null)));
+  },
+
+  async resume(id) {
+    const row = check(
+      await sb().from("automations").select("schedule_config").eq("id", id).maybeSingle(),
+    ) as { schedule_config: Automation["schedule"] } | null;
+    const s = row?.schedule_config;
+    const next = s ? nextRunAt(s.cron, s.timezone, new Date()) : null;
+    const res = await sb().rpc("set_automation_status", {
+      p_id: id,
+      p_action: "resume",
+      p_next_run: next?.toISOString() ?? null,
+    });
+    if (res.error) return failFrom(res.error);
+    return done(ok(mapAutomation(res.data as AutomationRow, null)));
+  },
+
+  async archive(id) {
+    const res = await sb().rpc("set_automation_status", { p_id: id, p_action: "archive" });
+    if (res.error) return failFrom(res.error);
+    return done(ok(mapAutomation(res.data as AutomationRow, null)));
+  },
+
+  async runNow() {
+    return fail("unavailable", NOT_LIVE);
+  },
+};
+
+const runsRepo: Repositories["runs"] = {
+  async list(filter) {
+    await settleExpired();
+    return (await loadRuns(filter)).runs;
+  },
+
+  async get(id) {
+    await settleExpired();
+    const row = check(
+      await sb().from("automation_runs").select(RUN_SELECT).eq("id", id).maybeSingle(),
+    ) as unknown as RunRow | null;
+    if (!row) return null;
+    const { usage } = await usageByRun([id]);
+    const steps = check(
+      await sb()
+        .from("execution_steps")
+        .select("*")
+        .eq("run_id", id)
+        .order("created_at")
+        .order("attempt"),
+    ) as unknown as StepRow[];
+    return { run: mapRun(row, usage.get(id)), steps: steps.map(mapStep), explanation: null };
+  },
+
+  async cancel(id) {
+    const res = await sb().rpc("cancel_run", { p_id: id });
+    if (res.error) return failFrom(res.error);
+    const { data } = await sb()
+      .from("automation_runs")
+      .select(RUN_SELECT)
+      .eq("id", id)
+      .maybeSingle();
+    return done(ok(mapRun(data as unknown as RunRow, undefined)));
+  },
+
+  async retry() {
+    return fail("unavailable", NOT_LIVE);
+  },
+
+  async explain() {
+    return fail("unavailable", "Failure explanations arrive in release 4.");
+  },
+};
+
+const eventsRepo: Repositories["events"] = {
+  async list(filter?: EventFilter) {
+    await settleExpired();
+    let q = sb()
+      .from("automation_events")
+      .select(EVENT_SELECT)
+      .order("position", { ascending: false })
+      .limit(500);
+    if (filter?.automationId) q = q.eq("automation_id", filter.automationId);
+    if (filter?.category) q = q.like("type", `${filter.category}.%`);
+    if (filter?.from) q = q.gte("occurred_at", filter.from);
+    if (filter?.to) q = q.lt("occurred_at", `${filter.to}T23:59:59.999Z`);
+    let events = (check(await q) as unknown as EventRow[]).map(mapEvent);
+    if (filter?.status) {
+      const bad = (t: string) =>
+        t.endsWith(".failed") || t === "approval.rejected" || t === "approval.expired";
+      events = events.filter((e) => (filter.status === "failed" ? bad(e.type) : !bad(e.type)));
+    }
+    return events;
+  },
+};
+
+async function loadApproval(id: string) {
+  const row = check(
+    await sb().from("approvals").select(APPROVAL_SELECT).eq("id", id).maybeSingle(),
+  ) as unknown as ApprovalRow | null;
+  if (!row) return null;
+  const draftRow = row.draft_id
+    ? (check(
+        await sb().from("content_drafts").select("*").eq("id", row.draft_id).maybeSingle(),
+      ) as DraftRow | null)
+    : null;
+  return {
+    approval: mapApproval(row),
+    draft: draftRow ? mapDraft(draftRow, row.proposed_action) : null,
+  };
+}
+
+const asApprovalError = (e: string): ApprovalDecisionError =>
+  e === "settled" || e === "expired" || e === "stale" || e === "not_found" ? e : "invalid";
+
+type DecisionReply =
+  { ok: true } | { ok: false; error: string; message: string; latest?: DraftRow };
+
+async function decide(
+  id: string,
+  args: { p_decision: "approve" | "reject"; p_text?: string; p_revision?: number; p_note?: string },
+): Promise<Result<Approval, ApprovalDecisionError>> {
+  const res = await sb().rpc("decide_approval", { p_id: id, ...args });
+  if (res.error) {
+    const p = problem(res.error);
+    return fail(asApprovalError(p.error), p.message);
+  }
+  const reply = res.data as DecisionReply;
+  if (!reply.ok) {
+    dataVersion.bump();
+    const out = { ok: false as const, error: asApprovalError(reply.error), message: reply.message };
+    return reply.latest ? { ...out, latest: mapDraft(reply.latest) } : out;
+  }
+  const full = await loadApproval(id);
+  return done(full ? ok(full.approval) : fail("not_found", "Approval not found."));
+}
+
+const approvalsRepo: Repositories["approvals"] = {
+  async list() {
+    await settleExpired();
+    const rows = check(
+      await sb()
+        .from("approvals")
+        .select(APPROVAL_SELECT)
+        .order("created_at", { ascending: false }),
+    ) as unknown as ApprovalRow[];
+    const all = rows.map(mapApproval);
+    const pending = all
+      .filter((a) => a.status === "PENDING")
+      .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+    return [...pending, ...all.filter((a) => a.status !== "PENDING")];
+  },
+
+  async get(id) {
+    await settleExpired();
+    const full = await loadApproval(id);
+    return full && full.draft ? { approval: full.approval, draft: full.draft } : null;
+  },
+
+  async editDraft(draftId, text) {
+    const res = await sb().rpc("edit_draft", { p_id: draftId, p_text: text });
+    if (res.error) return failFrom(res.error);
+    return done(ok(mapDraft(res.data as DraftRow)));
+  },
+
+  approve: (id, input) =>
+    decide(id, { p_decision: "approve", p_text: input.text, p_revision: input.revision }),
+
+  reject: (id, reason) => decide(id, { p_decision: "reject", p_note: reason }),
+};
+
+const integrationsRepo: Repositories["integrations"] = {
+  async list() {
+    const rows = check(
+      await sb()
+        .from("integrations")
+        .select("provider, status, account_label, scopes, last_error, connected_at"),
+    ) as IntegrationRow[];
+    return mapIntegrations(rows);
+  },
+  async connect(provider) {
+    const hit = mapIntegrations([]).find((i) => i.provider === provider);
+    return fail("unavailable", hit?.unavailableReason ?? "That integration is not available yet.");
+  },
+  async disconnect() {
+    return fail("unavailable", "Nothing is connected.");
+  },
+};
+
+const analyticsRepo: Repositories["analytics"] = {
+  async get(days: AnalyticsPeriod) {
+    await settleExpired();
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
+    const { runs, xCost } = await loadRuns(undefined, since);
+    return buildAnalytics(days, runs, xCost, new Date());
+  },
+
+  async dashboard() {
+    await settleExpired();
+    const settings = await currentSettings();
+    const today = localDay(new Date(), settings.timezone);
+    const [automations, { runs }, approvals, events] = await Promise.all([
+      automationsRepo.list(),
+      loadRuns(),
+      approvalsRepo.list(),
+      eventsRepo.list(),
+    ]);
+    const todays = runs.filter((r) => localDay(new Date(r.createdAt), settings.timezone) === today);
+    const finished = (rs: Run[]) =>
+      rs.filter((r) => r.status === "COMPLETED" || r.status === "FAILED");
+    const basis = finished(todays).length ? finished(todays) : finished(runs.slice(0, 50));
+    const pending = approvals.filter((a) => a.status === "PENDING");
+    return {
+      activeAutomations: automations.filter((a) => a.status === "ACTIVE").length,
+      runsToday: todays.length,
+      successRate: basis.length
+        ? basis.filter((r) => r.status === "COMPLETED").length / basis.length
+        : 1,
+      pendingApprovals: pending.length,
+      recentEvents: events.slice(0, 8),
+      activeList: automations.filter((a) => a.status === "ACTIVE"),
+      pending,
+    };
+  },
+};
+
+const settingsRepo: Repositories["settings"] = {
+  get: currentSettings,
+
+  async update(patch) {
+    const { data: auth } = await sb().auth.getUser();
+    if (!auth.user) return fail("auth", "Your session has ended. Sign in again.");
+    const change: Record<string, unknown> = {};
+    if (patch.name !== undefined) {
+      if (!patch.name.trim()) return fail("invalid", "Name cannot be empty.");
+      change.name = patch.name.trim();
+    }
+    if (patch.timezone !== undefined) change.timezone = patch.timezone;
+    if (patch.defaultApprovalExpiryHours !== undefined) {
+      change.default_approval_expiry_hours = patch.defaultApprovalExpiryHours;
+    }
+    if (Object.keys(change).length) {
+      const res = await sb().from("profiles").update(change).eq("id", auth.user.id);
+      if (res.error) return failFrom(res.error);
+    }
+    return done(ok(await currentSettings()));
+  },
+
+  async resetDemo() {
+    /* Real data is never reset from the screen. */
+  },
+};
+
+export const supabaseRepositories: Repositories = {
+  capabilities: {
+    runNow: false,
+    retry: false,
+    explainFailures: false,
+    connectIntegrations: false,
+    unavailableNote: NOT_LIVE,
+  },
+  automations: automationsRepo,
+  runs: runsRepo,
+  events: eventsRepo,
+  approvals: approvalsRepo,
+  integrations: integrationsRepo,
+  analytics: analyticsRepo,
+  settings: settingsRepo,
+};

@@ -58,6 +58,10 @@ export function AutomationDetail({ id }: { id: string }) {
                 {(a.status === "ACTIVE" || a.status === "PAUSED") && (
                   <Button
                     variant="primary"
+                    disabled={!repos.capabilities.runNow}
+                    title={
+                      repos.capabilities.runNow ? undefined : repos.capabilities.unavailableNote
+                    }
                     onClick={async () => {
                       const r = await repos.automations.runNow(a.id);
                       if (r.ok) toast.success(`Run started: ${r.value.summary}`);

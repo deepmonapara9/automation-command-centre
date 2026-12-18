@@ -198,7 +198,12 @@ function Review({ detail }: { detail: ApprovalDetail }) {
     }
     const r = await repos.approvals.approve(a.id, { revision, text });
     setBusy(false);
-    if (r.ok) toast.success("Approved. In this demo nothing is really posted.");
+    if (r.ok)
+      toast.success(
+        a.demo
+          ? "Approved. In this demo nothing is really posted."
+          : "Approved. It will publish once the run engine is live.",
+      );
     else if (r.error === "stale") {
       setProblem("The draft changed since you opened it. The latest version is now shown.");
       toast.error(r.message);
@@ -223,7 +228,7 @@ function Review({ detail }: { detail: ApprovalDetail }) {
           title={a.automationName}
           action={
             <div className="flex items-center gap-2">
-              <DemoBadge />
+              {a.demo && <DemoBadge />}
               <StatusBadge {...APPROVAL_STATUS[a.status]} />
             </div>
           }
@@ -297,7 +302,8 @@ function Review({ detail }: { detail: ApprovalDetail }) {
               )}
               {d.postUrl && (
                 <p className="mt-2 flex items-center gap-1.5 text-sm">
-                  <ExternalLink aria-hidden className="size-3.5" /> Demo post link:{" "}
+                  <ExternalLink aria-hidden className="size-3.5" />{" "}
+                  {a.demo ? "Demo post link:" : "Post link:"}{" "}
                   <span className="font-mono text-xs text-muted">{d.postUrl}</span>
                 </p>
               )}
@@ -339,7 +345,7 @@ function Review({ detail }: { detail: ApprovalDetail }) {
                 Reject
               </Button>
               <Button variant="primary" onClick={approve} disabled={busy || problems.length > 0}>
-                Approve and publish
+                {a.demo ? "Approve and publish" : "Approve"}
               </Button>
             </div>
           ) : a.status === "EXPIRED" ? (

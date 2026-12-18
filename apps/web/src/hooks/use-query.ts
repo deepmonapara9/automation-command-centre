@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Repositories } from "@acc/contracts";
-import { repositories } from "@/mocks/repositories";
+import { repositories } from "@/data";
+import { dataVersion } from "@/data/version";
 import { store } from "@/mocks/store";
 
 export type Query<T> = {
@@ -18,7 +19,9 @@ export type Query<T> = {
  * that shows the item.
  */
 export function useQuery<T>(read: (repos: Repositories) => Promise<T>, deps: unknown[]): Query<T> {
-  const version = useSyncExternalStore(store.subscribe, store.getVersion, () => 0);
+  const demoVersion = useSyncExternalStore(store.subscribe, store.getVersion, () => 0);
+  const realVersion = useSyncExternalStore(dataVersion.subscribe, dataVersion.getVersion, () => 0);
+  const version = demoVersion + realVersion;
   const [state, setState] = useState<{ data?: T; loading: boolean; error: string | null }>({
     loading: true,
     error: null,
@@ -61,4 +64,4 @@ export function useQuery<T>(read: (repos: Repositories) => Promise<T>, deps: unk
 }
 
 /** Handle for mutations. Screens call the repository, never the store. */
-export { repositories as repos } from "@/mocks/repositories";
+export { repositories as repos } from "@/data";

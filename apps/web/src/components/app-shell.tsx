@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { Menu, Search, Sparkles, X } from "lucide-react";
 import { NAV } from "@/components/nav";
+import { isDemo } from "@/lib/supabase/config";
 import { Button, DemoBadge } from "@/components/ui";
 import { ToastProvider } from "@/components/toast";
 import { CommandPalette } from "@/features/command/command-palette";
@@ -117,16 +118,20 @@ function Inner({ children, userEmail }: { children: ReactNode; userEmail: string
       <aside className="sticky top-0 hidden h-dvh flex-col gap-4 border-r border-line bg-surface p-3 md:flex">
         <Brand />
         <NavList />
-        <p className="mt-auto px-3 text-xs text-subtle">
-          <DemoBadge className="mr-1.5" />
-          All data in this prototype is simulated.
-        </p>
+        {isDemo && (
+          <p className="mt-auto px-3 text-xs text-subtle">
+            <DemoBadge className="mr-1.5" />
+            All data in this prototype is simulated.
+          </p>
+        )}
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <p className="flex items-center justify-center gap-2 border-b border-line bg-surface px-3 py-1 text-xs text-muted md:hidden">
-          <DemoBadge /> Prototype: all data is simulated
-        </p>
+        {isDemo && (
+          <p className="flex items-center justify-center gap-2 border-b border-line bg-surface px-3 py-1 text-xs text-muted md:hidden">
+            <DemoBadge /> Prototype: all data is simulated
+          </p>
+        )}
         <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-bg/90 px-3 py-2.5 backdrop-blur md:px-6">
           <Dialog.Root open={menu} onOpenChange={setMenu}>
             <Dialog.Trigger asChild>

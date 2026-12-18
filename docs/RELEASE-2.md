@@ -26,14 +26,21 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 
 - Email magic-link sign-in with Supabase Auth: `/login`, `/auth/callback`, `/auth/signout`, a `proxy.ts` that refreshes the session and redirects signed-out visitors, and a sign-out button in the header. It switches on only when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set, so the public demo is unchanged. Not yet switched on in the deployed site: it would gate the demo while the screens still show mock data.
 
+- Real repositories (`apps/web/src/data/supabase`): the `Repositories` interface implemented on Supabase and used whenever sign-in is on. Migration `supabase/migrations/20261218010000_release2_user_actions.sql` adds the checked database functions (`create_automation`, `set_automation_status`, `cancel_run`, `edit_draft`, `decide_approval`, `expire_approvals`). Users cannot write runs, events or approvals directly. Not live yet, and the UI says so: run now, retry, failure explanations, connecting X (`Repositories.capabilities`).
+
+### How it was verified
+
+- 19 database checks run as two impersonated users inside a transaction that always rolled back: second-user isolation across 7 tables, no forged events, one decision per approval, expiry, stale revisions, server-side draft validation, gapless event sequence, immutable events, pause/resume/archive.
+- 7 integration tests drive the real repository code as two real signed-in users against the live project (`repositories.integration.test.ts`). Then the screens were viewed signed in. All test users and rows were deleted afterwards.
+- Not tested: two decisions on one approval at the very same instant. It relies on the row lock (`for update`) and was only tested sequentially.
+
 ## Next, in order
 
-1. Real repositories: an implementation of `Repositories` on Supabase, per user, replacing the mocks once signed in. Then switch sign-in on in production.
-2. Automations, versions, templates, runs and events written to the database.
-3. Run engine: schedule, manual run, step handlers, approval wait, publish-once.
-4. RSS research, source assessment and drafting through the provider abstraction.
-5. X connection (OAuth) and publishing, once an X developer app and test account exist.
-6. Release 2 acceptance tests from the PRD, including the second-user isolation test.
+1. Run engine: schedule, manual run, step handlers, approval wait, publish-once. This unlocks run now, retry and real runs on screen.
+2. RSS research, source assessment and drafting through the provider abstraction.
+3. X connection (OAuth) and publishing, once an X developer app and test account exist.
+4. Switch sign-in on in production (set the two Supabase variables on Vercel, after the Supabase URL settings and an email sender are in place).
+5. Release 2 acceptance tests from the PRD.
 
 ## Open concern: the Claude Code agent
 

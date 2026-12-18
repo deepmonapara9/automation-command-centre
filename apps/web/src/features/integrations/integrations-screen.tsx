@@ -24,7 +24,7 @@ export function IntegrationsScreen() {
 
   async function connect(i: Integration) {
     const r = await repos.integrations.connect(i.provider);
-    r.ok ? toast.success(`${i.name} connected (demo).`) : toast.error(r.message);
+    r.ok ? toast.success(`${i.name} connected${i.demo ? " (demo)" : ""}.`) : toast.error(r.message);
   }
 
   return (
@@ -43,12 +43,11 @@ export function IntegrationsScreen() {
                   <div>
                     <h2 className="text-sm font-semibold">{i.name}</h2>
                     <p className="text-xs text-subtle">
-                      {i.accountLabel ??
-                        (i.available ? "No account connected" : "Planned for a later release")}
+                      {i.accountLabel ?? (i.available ? "No account connected" : "Not connected")}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <DemoBadge />
+                    {i.demo && <DemoBadge />}
                     <StatusBadge {...st} />
                   </div>
                 </div>
@@ -79,7 +78,7 @@ export function IntegrationsScreen() {
                     <p className="text-muted">
                       {i.available
                         ? "Connecting will ask for the permissions it needs and show what each allows."
-                        : "Not available in this release."}
+                        : (i.unavailableReason ?? "Not available in this release.")}
                     </p>
                   )}
                   {i.connectedAt && (
@@ -94,7 +93,7 @@ export function IntegrationsScreen() {
                   )}
                   {i.status === "DISCONNECTED" && (
                     <Button variant="primary" disabled={!i.available} onClick={() => connect(i)}>
-                      {i.available ? "Connect" : "Coming later"}
+                      {i.available ? "Connect" : "Not available yet"}
                     </Button>
                   )}
                   {(i.status === "CONNECTED" || i.status === "ERROR") && (

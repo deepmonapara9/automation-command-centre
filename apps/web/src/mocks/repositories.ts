@@ -741,6 +741,13 @@ function detached<T extends object>(repo: T): T {
 }
 
 export const repositories: Repositories = {
+  capabilities: {
+    runNow: true,
+    retry: true,
+    explainFailures: true,
+    connectIntegrations: true,
+    unavailableNote: "",
+  },
   automations: detached(automations),
   runs: detached(runs),
   events: detached(events),

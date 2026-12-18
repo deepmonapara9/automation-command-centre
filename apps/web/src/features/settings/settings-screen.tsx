@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { repos, useQuery } from "@/hooks/use-query";
+import { isDemo } from "@/lib/supabase/config";
 
 const ZONES = ["Asia/Kolkata", "UTC", "Europe/London", "America/New_York", "America/Los_Angeles"];
 
@@ -45,7 +46,7 @@ function Form({ initial }: { initial: UserSettings }) {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card>
-        <CardHeader title="Profile and approvals" action={<DemoBadge />} />
+        <CardHeader title="Profile and approvals" action={isDemo ? <DemoBadge /> : undefined} />
         <form
           className="space-y-4 p-4"
           onSubmit={async (e) => {
@@ -68,7 +69,11 @@ function Form({ initial }: { initial: UserSettings }) {
           <Field
             label="Email"
             htmlFor="set-email"
-            hint="Demo address. Approval emails arrive in a later release."
+            hint={
+              isDemo
+                ? "Demo address. Approval emails arrive in a later release."
+                : "The address you sign in with. Approval emails arrive in a later release."
+            }
           >
             <Input id="set-email" value={s.email} readOnly />
           </Field>
@@ -129,35 +134,45 @@ function Form({ initial }: { initial: UserSettings }) {
             Writing samples and style notes arrive in release 2, when drafts are generated for real.
           </p>
         </Card>
-        <Card>
-          <CardHeader title="Your data" />
-          <div className="space-y-3 p-4 text-sm">
-            <p className="text-muted">
-              This prototype keeps demo changes in your browser only. Nothing leaves it.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => setConfirm("reset")}>Reset demo data</Button>
-              <Button
-                onClick={async () => {
-                  const blob = new Blob([localStorage.getItem("acc-demo-v1") ?? "{}"], {
-                    type: "application/json",
-                  });
-                  const a = document.createElement("a");
-                  a.href = URL.createObjectURL(blob);
-                  a.download = "acc-demo-data.json";
-                  a.click();
-                  URL.revokeObjectURL(a.href);
-                  toast.success("Demo data exported.");
-                }}
-              >
-                Export demo data
-              </Button>
-              <Button variant="danger" onClick={() => setConfirm("delete")}>
-                Delete account
-              </Button>
+        {isDemo ? (
+          <Card>
+            <CardHeader title="Your data" />
+            <div className="space-y-3 p-4 text-sm">
+              <p className="text-muted">
+                This prototype keeps demo changes in your browser only. Nothing leaves it.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setConfirm("reset")}>Reset demo data</Button>
+                <Button
+                  onClick={async () => {
+                    const blob = new Blob([localStorage.getItem("acc-demo-v1") ?? "{}"], {
+                      type: "application/json",
+                    });
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(blob);
+                    a.download = "acc-demo-data.json";
+                    a.click();
+                    URL.revokeObjectURL(a.href);
+                    toast.success("Demo data exported.");
+                  }}
+                >
+                  Export demo data
+                </Button>
+                <Button variant="danger" onClick={() => setConfirm("delete")}>
+                  Delete account
+                </Button>
+              </div>
             </div>
-          </div>
-        </Card>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader title="Your data" />
+            <p className="p-4 text-sm text-muted">
+              Your automations, runs and approvals are stored in your account and visible only to
+              you. Exporting your data and deleting your account arrive in release 3.
+            </p>
+          </Card>
+        )}
       </div>
 
       <Modal

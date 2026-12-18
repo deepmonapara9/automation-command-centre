@@ -141,7 +141,22 @@ export interface SettingsRepository {
   resetDemo(): Promise<void>;
 }
 
+/**
+ * What this implementation can really do. The demo can do everything, simulated. A real
+ * implementation says plainly which actions are not live yet, and screens explain instead
+ * of showing a button that cannot work.
+ */
+export type Capabilities = {
+  runNow: boolean;
+  retry: boolean;
+  explainFailures: boolean;
+  connectIntegrations: boolean;
+  /** Shown when an action above is false. */
+  unavailableNote: string;
+};
+
 export interface Repositories {
+  capabilities: Capabilities;
   automations: AutomationRepository;
   runs: RunRepository;
   events: EventRepository;

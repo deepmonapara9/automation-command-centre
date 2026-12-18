@@ -191,6 +191,8 @@ export const Integration = z.object({
   connectedAt: Iso.nullable(),
   /** Providers that are planned but not yet available. */
   available: z.boolean(),
+  /** Why it cannot be connected yet, shown instead of a Connect button. */
+  unavailableReason: z.string().optional(),
   demo: z.boolean(),
 });
 export type Integration = z.infer<typeof Integration>;

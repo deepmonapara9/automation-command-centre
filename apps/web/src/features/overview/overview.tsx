@@ -13,6 +13,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { useQuery } from "@/hooks/use-query";
+import { isDemo } from "@/lib/supabase/config";
 import { pct, relative, formatDateTime } from "@/lib/format";
 import { AUTOMATION_STATUS } from "@/lib/status";
 import { EventList } from "@/features/activity/event-list";
@@ -55,9 +56,11 @@ export function Overview() {
           </LinkButton>
         }
       />
-      <p className="mb-4 flex items-center gap-2 text-xs text-muted">
-        <DemoBadge /> Demo clock: 17 Dec 2026, 09:30 (Asia/Kolkata). Nothing here is real.
-      </p>
+      {isDemo && (
+        <p className="mb-4 flex items-center gap-2 text-xs text-muted">
+          <DemoBadge /> Demo clock: 17 Dec 2026, 09:30 (Asia/Kolkata). Nothing here is real.
+        </p>
+      )}
 
       <Async query={q} rows={8}>
         {d && (
