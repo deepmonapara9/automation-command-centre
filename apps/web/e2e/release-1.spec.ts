@@ -276,3 +276,64 @@ test("the sidebar collapses and stays collapsed", async ({ page, isMobile }) => 
   await page.reload();
   await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
 });
+
+test("a monthly spending limit can be set, warns, and stops runs", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByText("Monthly spending limit")).toBeVisible();
+  await page.getByLabel("Limit per month (US dollars)").fill("-5");
+  await page.getByRole("button", { name: "Save limit" }).click();
+  await expect(page.getByText(/Enter an amount from 0 to 100000/)).toBeVisible();
+  await page.getByLabel("Limit per month (US dollars)").fill("0.01");
+  await page.getByRole("button", { name: "Save limit" }).click();
+  await expect(page.getByText("Spending limit saved.")).toBeVisible();
+  await expect(page.getByRole("meter", { name: "Spent this month" })).toBeVisible();
+
+  await page.goto("/");
+  await expect(page.getByRole("alert").filter({ hasText: "spending limit reached" })).toBeVisible();
+
+  await page.goto("/automations");
+  const row = page.getByRole("row").filter({ hasText: "Docs Link Health Check" });
+  await row.getByRole("link", { name: "Open" }).click();
+  await page.getByRole("button", { name: /Run now/ }).click();
+  await expect(page.getByText(/Run started/)).toBeVisible();
+  await page.goto("/executions");
+  await expect(page.getByText(/monthly spending limit is reached/).first()).toBeVisible();
+
+  await page.goto("/settings");
+  await page.getByLabel("Limit per month (US dollars)").fill("");
+  await page.getByRole("button", { name: "Save limit" }).click();
+  await expect(page.getByText("Spending limit removed.")).toBeVisible();
+});
+
+test("executions can be exported as CSV and JSON", async ({ page }) => {
+  await page.goto("/executions");
+  await expect(page.getByRole("row").nth(1)).toBeVisible();
+  const [csv] = await Promise.all([
+    page.waitForEvent("download"),
+    (async () => {
+      await page.getByRole("button", { name: "Export" }).click();
+      await page.getByRole("menuitem", { name: "Download CSV" }).click();
+    })(),
+  ]);
+  expect(csv.suggestedFilename()).toMatch(/^executions-\d{4}-\d{2}-\d{2}\.csv$/);
+  const text = (await import("node:fs")).readFileSync((await csv.path())!, "utf8");
+  expect(text).toContain("Run id,Automation,Status");
+  await expect(page.getByText(/Saved executions-.*\.csv/)).toBeVisible();
+
+  const [json] = await Promise.all([
+    page.waitForEvent("download"),
+    (async () => {
+      await page.getByRole("button", { name: "Export" }).click();
+      await page.getByRole("menuitem", { name: "Download JSON" }).click();
+    })(),
+  ]);
+  const parsed = JSON.parse((await import("node:fs")).readFileSync((await json.path())!, "utf8"));
+  expect(Array.isArray(parsed) && parsed.length > 0).toBe(true);
+});
+
+test("analytics export offers per-automation and daily files", async ({ page }) => {
+  await page.goto("/analytics");
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("menuitem", { name: "Per automation (CSV)" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Runs per day (CSV)" })).toBeVisible();
+});

@@ -895,6 +895,7 @@ const settings: UserSettings = {
   timezone: TZ,
   requireApprovalForPublishing: true,
   defaultApprovalExpiryHours: 24,
+  monthlyLimitUsd: null,
 };
 
 // Events derived from runs, for a coherent timeline.

@@ -368,6 +368,20 @@ async function runStep(
         });
         return { kind: "published-blocked" };
       }
+      // The monthly spending limit is checked before anything that costs money.
+      const postCost = /https?:\/\/\S+/.test(text) ? 0.2 : 0.015;
+      const capped = await db.rpc("engine_over_limit", { p_user: run.user_id, p_extra: postCost });
+      if (capped.data === true) {
+        await db.rpc("engine_publish_failed", {
+          p_run: run.id,
+          p_draft: draftId,
+          p_code: "SPEND_LIMIT",
+          p_message:
+            "this post would pass your monthly spending limit. Raise it in Settings, then retry.",
+          p_attempt: attempt,
+        });
+        return { kind: "published-blocked" };
+      }
       const apiBase = Deno.env.get("X_API_BASE") ?? X_API;
       await publishApproved(
         {
@@ -558,6 +572,13 @@ async function draft(run: Run, chosen: Scored[], n: number, problem: string | nu
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key)
     return { text: templateDraft(chosen, n), provider: "template (no AI provider connected)" };
+  const capped = await db.rpc("engine_over_limit", { p_user: run.user_id, p_extra: 0 });
+  if (capped.data === true) {
+    throw new StepError(
+      "SPEND_LIMIT",
+      "Stopped: your monthly spending limit is reached. Raise it in Settings, then retry.",
+    );
+  }
   const model = Deno.env.get("ANTHROPIC_MODEL") ?? "claude-sonnet-5-5";
   const sources = chosen
     .map((c, i) => `${i + 1}. ${c.title} (${c.link})\n${c.summary}`)

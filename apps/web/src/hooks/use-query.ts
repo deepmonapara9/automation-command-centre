@@ -5,6 +5,7 @@ import type { Repositories } from "@acc/contracts";
 import { repositories } from "@/data";
 import { dataVersion } from "@/data/version";
 import { store } from "@/mocks/store";
+import { liveStatus } from "@/data/live";
 import { authEnabled } from "@/lib/supabase/config";
 
 export type Query<T> = {
@@ -51,12 +52,14 @@ export function useQuery<T>(read: (repos: Repositories) => Promise<T>, deps: unk
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, tick, ...deps]);
 
-  // With real data the worker changes things in the background, so look again every 15 seconds.
+  // With real data the worker changes things in the background. Live updates tell us when; without
+  // them, look again every 15 seconds. While live, a slow check every minute still covers a missed message.
+  const live = useSyncExternalStore(liveStatus.subscribe, liveStatus.get, () => "off") === "live";
   useEffect(() => {
     if (!authEnabled) return;
-    const id = setInterval(() => setTick((t) => t + 1), 15_000);
+    const id = setInterval(() => setTick((t) => t + 1), live ? 60_000 : 15_000);
     return () => clearInterval(id);
-  }, []);
+  }, [live]);
 
   const reload = useCallback(() => {
     setState((s) => ({ ...s, loading: true, error: null }));

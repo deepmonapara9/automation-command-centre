@@ -13,7 +13,7 @@ import type {
   RunFilter,
   UserSettings,
 } from "@acc/contracts";
-import { nextRunAt, planForTemplate, TEMPLATES, validatePlan } from "@acc/contracts";
+import { nextRunAt, planForTemplate, spendState, TEMPLATES, validatePlan } from "@acc/contracts";
 import { createClient } from "@/lib/supabase/browser";
 import { buildAnalytics, localDay } from "../analytics";
 import { dataVersion } from "../version";
@@ -142,7 +142,7 @@ async function currentSettings(): Promise<UserSettings> {
   const row = check(
     await sb()
       .from("profiles")
-      .select("name, email, timezone, default_approval_expiry_hours")
+      .select("name, email, timezone, default_approval_expiry_hours, monthly_limit_usd")
       .eq("id", auth.user.id)
       .maybeSingle(),
   ) as {
@@ -150,6 +150,7 @@ async function currentSettings(): Promise<UserSettings> {
     email: string;
     timezone: string;
     default_approval_expiry_hours: number;
+    monthly_limit_usd: number | string | null;
   } | null;
   if (!row) throw new Error("Could not load your profile. Try again.");
   return {
@@ -158,6 +159,7 @@ async function currentSettings(): Promise<UserSettings> {
     timezone: row.timezone,
     requireApprovalForPublishing: true,
     defaultApprovalExpiryHours: row.default_approval_expiry_hours,
+    monthlyLimitUsd: row.monthly_limit_usd === null ? null : Number(row.monthly_limit_usd),
   };
 }
 
@@ -508,6 +510,17 @@ const integrationsRepo: Repositories["integrations"] = {
 };
 
 const analyticsRepo: Repositories["analytics"] = {
+  async spend() {
+    const rows = check(await sb().rpc("my_spend")) as
+      | { month_start: string; spent_usd: number | string; limit_usd: number | string | null }[]
+      | null;
+    const r = rows?.[0];
+    if (!r) throw new Error("Could not load your spending. Try again.");
+    const spentUsd = Number(r.spent_usd);
+    const limitUsd = r.limit_usd === null ? null : Number(r.limit_usd);
+    return { monthStart: r.month_start, spentUsd, limitUsd, state: spendState(spentUsd, limitUsd) };
+  },
+
   async get(days: AnalyticsPeriod) {
     await settleExpired();
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
@@ -558,6 +571,12 @@ const settingsRepo: Repositories["settings"] = {
     if (patch.timezone !== undefined) change.timezone = patch.timezone;
     if (patch.defaultApprovalExpiryHours !== undefined) {
       change.default_approval_expiry_hours = patch.defaultApprovalExpiryHours;
+    }
+    if (patch.monthlyLimitUsd !== undefined) {
+      const v = patch.monthlyLimitUsd;
+      if (v !== null && !(v >= 0 && v <= 100000))
+        return fail("invalid", "The limit must be between $0 and $100,000, or empty for no limit.");
+      change.monthly_limit_usd = v === null ? null : Math.round(v * 100) / 100;
     }
     if (Object.keys(change).length) {
       const res = await sb().from("profiles").update(change).eq("id", auth.user.id);

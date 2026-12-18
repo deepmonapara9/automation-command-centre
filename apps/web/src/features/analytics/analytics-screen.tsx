@@ -1,5 +1,9 @@
 "use client";
 
+import Link from "next/link";
+import { ExportMenu } from "@/components/export-menu";
+import { toCsv, toJson } from "@/lib/export";
+import { SpendBanner, SpendMeter, useSpend } from "@/features/spending/spending";
 import { useState } from "react";
 import type { AnalyticsPeriod } from "@acc/contracts";
 import { Async, Card, CardHeader, DemoBadge, EmptyState, PageHeader } from "@/components/ui";
@@ -13,6 +17,7 @@ const PERIODS: AnalyticsPeriod[] = [7, 30, 90];
 export function AnalyticsScreen() {
   const [days, setDays] = useState<AnalyticsPeriod>(7);
   const q = useQuery((r) => r.analytics.get(days), [days]);
+  const spend = useSpend().data;
   const d = q.data;
   const max = Math.max(1, ...(d?.daily.map((x) => x.runs) ?? [1]));
 
@@ -22,24 +27,73 @@ export function AnalyticsScreen() {
         title="Analytics"
         description="Reliability, duration, usage and cost."
         actions={
-          <div
-            role="group"
-            aria-label="Period"
-            className="flex rounded-lg border border-line bg-surface p-0.5"
-          >
-            {PERIODS.map((p) => (
-              <button
-                key={p}
-                aria-pressed={days === p}
-                onClick={() => setDays(p)}
-                className={cn(
-                  "min-h-9 rounded-md px-3 text-sm",
-                  days === p ? "bg-raised font-medium" : "text-muted hover:text-fg",
-                )}
-              >
-                {p} days
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportMenu
+              count={d?.perAutomation.length ?? 0}
+              files={[
+                {
+                  label: "Per automation (CSV)",
+                  filename: `analytics-${days}-days-{date}.csv`,
+                  mime: "text/csv",
+                  build: () =>
+                    toCsv(
+                      [
+                        "Automation",
+                        "Runs",
+                        "Success rate",
+                        "Median duration (ms)",
+                        "Tokens",
+                        "AI cost (USD)",
+                        "X cost (USD)",
+                      ],
+                      (d?.perAutomation ?? []).map((a) => [
+                        a.name,
+                        a.runs,
+                        a.successRate,
+                        a.medianDurationMs,
+                        a.tokens,
+                        a.aiCostUsd,
+                        a.xApiCostUsd,
+                      ]),
+                    ),
+                },
+                {
+                  label: "Runs per day (CSV)",
+                  filename: `runs-per-day-${days}-days-{date}.csv`,
+                  mime: "text/csv",
+                  build: () =>
+                    toCsv(
+                      ["Date", "Runs", "Failed"],
+                      (d?.daily ?? []).map((x) => [x.date, x.runs, x.failed]),
+                    ),
+                },
+                {
+                  label: "Everything (JSON)",
+                  filename: `analytics-${days}-days-{date}.json`,
+                  mime: "application/json",
+                  build: () => toJson(d),
+                },
+              ]}
+            />
+            <div
+              role="group"
+              aria-label="Period"
+              className="flex rounded-lg border border-line bg-surface p-0.5"
+            >
+              {PERIODS.map((p) => (
+                <button
+                  key={p}
+                  aria-pressed={days === p}
+                  onClick={() => setDays(p)}
+                  className={cn(
+                    "min-h-9 rounded-md px-3 text-sm",
+                    days === p ? "bg-raised font-medium" : "text-muted hover:text-fg",
+                  )}
+                >
+                  {p} days
+                </button>
+              ))}
+            </div>
           </div>
         }
       />
@@ -48,6 +102,7 @@ export function AnalyticsScreen() {
           <DemoBadge /> Figures are computed from simulated runs.
         </p>
       )}
+      <SpendBanner />
       <Async query={q} rows={8}>
         {d && (
           <div className="space-y-4">
@@ -64,6 +119,22 @@ export function AnalyticsScreen() {
                 </div>
               ))}
             </div>
+
+            {spend && (
+              <Card>
+                <CardHeader
+                  title="Spending this month"
+                  action={
+                    <Link href="/settings" className="text-xs text-accent hover:underline">
+                      {spend.limitUsd === null ? "Set a limit" : "Change limit"}
+                    </Link>
+                  }
+                />
+                <div className="p-4">
+                  <SpendMeter s={spend} />
+                </div>
+              </Card>
+            )}
 
             <Card>
               <CardHeader title="Runs per day" />

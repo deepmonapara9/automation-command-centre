@@ -205,6 +205,8 @@ export const UserSettings = z.object({
   timezone: z.string(),
   requireApprovalForPublishing: z.boolean(),
   defaultApprovalExpiryHours: z.number().int().min(1).max(168),
+  /** Most to spend in a calendar month, in US dollars. null means no limit. */
+  monthlyLimitUsd: z.number().min(0).max(100000).nullable(),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

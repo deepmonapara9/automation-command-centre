@@ -15,6 +15,7 @@ import type {
   FailureExplanation,
 } from "./domain";
 import type { AutomationEvent, EventCategory } from "./events";
+import type { SpendStatus } from "./rules";
 
 /**
  * The interface reads data only through these repositories. Release 1 ships
@@ -142,6 +143,8 @@ export interface IntegrationRepository {
 export interface AnalyticsRepository {
   get(days: AnalyticsPeriod): Promise<AnalyticsData>;
   dashboard(): Promise<DashboardData>;
+  /** Spend so far this calendar month against the monthly limit. */
+  spend(): Promise<SpendStatus>;
 }
 
 export interface SettingsRepository {

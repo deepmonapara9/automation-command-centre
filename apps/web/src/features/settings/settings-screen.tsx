@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { repos, useQuery } from "@/hooks/use-query";
+import { SpendingCard } from "@/features/spending/spending";
 import { isDemo } from "@/lib/supabase/config";
 
 const ZONES = ["Asia/Kolkata", "UTC", "Europe/London", "America/New_York", "America/Los_Angeles"];
@@ -128,6 +129,7 @@ function Form({ initial }: { initial: UserSettings }) {
       </Card>
 
       <div className="space-y-4">
+        <SpendingCard limitUsd={initial.monthlyLimitUsd} />
         <Card>
           <CardHeader title="Writing style" />
           <p className="p-4 text-sm text-muted">

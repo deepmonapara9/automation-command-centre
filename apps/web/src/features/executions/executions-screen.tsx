@@ -19,6 +19,8 @@ import { useQuery } from "@/hooks/use-query";
 import { useRunHref } from "@/hooks/use-run-href";
 import { duration, formatDateTime, relative, usd } from "@/lib/format";
 import { RUN_STATUS } from "@/lib/status";
+import { ExportMenu } from "@/components/export-menu";
+import { toCsv, toJson } from "@/lib/export";
 import { ViewTabs } from "./view-tabs";
 
 export function ExecutionsScreen() {
@@ -48,6 +50,51 @@ export function ExecutionsScreen() {
       <PageHeader
         title="Executions"
         description="Every run, newest first. Open one to see its steps, result and any problem."
+        actions={
+          <ExportMenu
+            count={rows.length}
+            files={[
+              {
+                label: "Download CSV",
+                filename: "executions-{date}.csv",
+                mime: "text/csv",
+                build: () =>
+                  toCsv(
+                    [
+                      "Run id",
+                      "Automation",
+                      "Status",
+                      "Trigger",
+                      "Started",
+                      "Completed",
+                      "Duration (ms)",
+                      "Tokens",
+                      "Cost (USD)",
+                      "Result",
+                    ],
+                    rows.map((r) => [
+                      r.id,
+                      r.automationName,
+                      r.status,
+                      r.triggeredBy,
+                      r.startedAt,
+                      r.completedAt,
+                      r.durationMs,
+                      r.tokens,
+                      r.costUsd,
+                      r.summary,
+                    ]),
+                  ),
+              },
+              {
+                label: "Download JSON",
+                filename: "executions-{date}.json",
+                mime: "application/json",
+                build: () => toJson(rows),
+              },
+            ]}
+          />
+        }
       />
       <ViewTabs />
       <div className="mb-4 flex flex-wrap gap-2">

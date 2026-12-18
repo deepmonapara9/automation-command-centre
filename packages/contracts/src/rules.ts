@@ -91,3 +91,20 @@ export function validatePlan(plan: Plan): string[] {
   }
   return errors;
 }
+
+export type SpendState = "none" | "ok" | "warning" | "reached";
+
+export type SpendStatus = {
+  /** ISO time the current month began, in the person's time zone. */
+  monthStart: string;
+  spentUsd: number;
+  limitUsd: number | null;
+  state: SpendState;
+};
+
+/** "warning" from 80% of the limit; "reached" at or past it. A limit of 0 is reached at once. */
+export function spendState(spentUsd: number, limitUsd: number | null): SpendState {
+  if (limitUsd === null) return "none";
+  if (spentUsd >= limitUsd) return "reached";
+  return spentUsd >= limitUsd * 0.8 ? "warning" : "ok";
+}

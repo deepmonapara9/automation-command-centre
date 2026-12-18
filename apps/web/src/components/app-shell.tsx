@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Search, X } from "lucide-react";
+import { LiveIndicator } from "@/components/shell/live-indicator";
 import { DemoBadge, IconButton } from "@/components/ui";
 import { ToastProvider } from "@/components/toast";
 import { TooltipProvider, Tip } from "@/components/menu";
@@ -236,6 +237,7 @@ function Inner({ children, userEmail }: { children: ReactNode; userEmail: string
           </button>
 
           <div className="ml-auto flex items-center gap-1">
+            <LiveIndicator />
             <ThemeMenu />
             <HelpMenu />
             <NotificationsMenu />

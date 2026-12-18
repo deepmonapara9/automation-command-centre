@@ -19,6 +19,7 @@ import { AUTOMATION_STATUS } from "@/lib/status";
 import { useAttention } from "@/features/attention/use-attention";
 import { useRunHref } from "@/hooks/use-run-href";
 import { cn } from "@/lib/cn";
+import { SpendBanner } from "@/features/spending/spending";
 import { EventList } from "@/features/activity/event-list";
 
 function Stat({
@@ -212,6 +213,7 @@ export function Overview() {
         </p>
       )}
 
+      <SpendBanner />
       {!isDemo && <GettingStarted />}
 
       <Async query={q} rows={8}>

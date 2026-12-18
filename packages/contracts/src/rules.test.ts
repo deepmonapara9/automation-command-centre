@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateDraft, validatePlan, xLength, xPostCostUsd } from "./rules";
+import { spendState, validateDraft, validatePlan, xLength, xPostCostUsd } from "./rules";
 
 describe("validateDraft", () => {
   it("accepts a short post", () => {
@@ -54,4 +54,15 @@ describe("validatePlan", () => {
       "unregistered",
     );
   });
+});
+
+describe("spendState", () => {
+  it("has no state without a limit", () => expect(spendState(50, null)).toBe("none"));
+  it("is ok under 80%", () => expect(spendState(7.9, 10)).toBe("ok"));
+  it("warns from 80%", () => expect(spendState(8, 10)).toBe("warning"));
+  it("is reached at the limit and beyond", () => {
+    expect(spendState(10, 10)).toBe("reached");
+    expect(spendState(12, 10)).toBe("reached");
+  });
+  it("treats a limit of zero as reached", () => expect(spendState(0, 0)).toBe("reached"));
 });

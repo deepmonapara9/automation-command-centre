@@ -13,7 +13,13 @@ import type {
   Run,
   ApprovalDecisionError,
 } from "@acc/contracts";
-import { containsLink, eventCategory, validateDraft, xPostCostUsd } from "@acc/contracts";
+import {
+  containsLink,
+  eventCategory,
+  spendState,
+  validateDraft,
+  xPostCostUsd,
+} from "@acc/contracts";
 import { ago, now, tick, D, M } from "./clock";
 import { store } from "./store";
 import { X_SCOPES_LIST } from "./seed";
@@ -215,6 +221,8 @@ const automations: Repositories["automations"] = {
       (r) => r.automationId === id && ["QUEUED", "RUNNING", "WAITING_APPROVAL"].includes(r.status),
     );
     const hasApproval = plan.steps.some((s) => s.type === "approval.request");
+    const lim = S().settings.monthlyLimitUsd ?? null;
+    const capped = lim !== null && monthSpent() >= lim;
     const run: Run = {
       id: runId,
       automationId: id,
@@ -235,8 +243,14 @@ const automations: Repositories["automations"] = {
     S().runs.push(run);
     a.lastRunId = runId;
     emit(a, runId, "run.queued", "Run queued");
-    if (active) {
-      finishRun(run, "CANCELLED", "Cancelled: another run of this automation is already active.");
+    if (capped || active) {
+      finishRun(
+        run,
+        "CANCELLED",
+        capped
+          ? "Cancelled: the monthly spending limit is reached. Raise it in Settings to run again."
+          : "Cancelled: another run of this automation is already active.",
+      );
       emit(a, runId, "run.cancelled", run.summary);
       store.commit();
       return ok(run);
@@ -630,7 +644,33 @@ const median = (xs: number[]) => {
   return s[Math.floor(s.length / 2)]!;
 };
 
+/** Demo spend this month: AI cost of runs plus the X cost of posts that went out. */
+function monthSpent(): number {
+  const n = now();
+  const same = (iso: string) => {
+    const d = new Date(iso);
+    return d.getUTCFullYear() === n.getUTCFullYear() && d.getUTCMonth() === n.getUTCMonth();
+  };
+  return S()
+    .runs.filter((r) => same(r.createdAt))
+    .reduce((sum, r) => {
+      const d = S().drafts.find((x) => x.runId === r.id && x.status === "PUBLISHED");
+      return sum + r.costUsd + (d ? xPostCostUsd(d.text) : 0);
+    }, 0);
+}
+
 const analytics: Repositories["analytics"] = {
+  async spend() {
+    const spentUsd = Number(monthSpent().toFixed(3));
+    const limitUsd = S().settings.monthlyLimitUsd ?? null;
+    const n = now();
+    return {
+      monthStart: new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1)).toISOString(),
+      spentUsd,
+      limitUsd,
+      state: spendState(spentUsd, limitUsd),
+    };
+  },
   async get(days: AnalyticsPeriod): Promise<AnalyticsData> {
     settleExpired();
     const since = now().getTime() - days * D;
@@ -716,11 +756,16 @@ const analytics: Repositories["analytics"] = {
 
 const settings: Repositories["settings"] = {
   async get() {
-    return S().settings;
+    return { ...S().settings, monthlyLimitUsd: S().settings.monthlyLimitUsd ?? null };
   },
   async update(patch) {
     const next = { ...S().settings, ...patch };
     if (!next.name.trim()) return fail("invalid", "Name can't be empty.");
+    if (
+      next.monthlyLimitUsd != null &&
+      !(next.monthlyLimitUsd >= 0 && next.monthlyLimitUsd <= 100000)
+    )
+      return fail("invalid", "The limit must be between $0 and $100,000, or empty for no limit.");
     S().settings = next;
     store.commit();
     return ok(next);

@@ -5,6 +5,8 @@ import type { EventCategory } from "@acc/contracts";
 import { Async, Button, Card, EmptyState, Input, PageHeader, Select } from "@/components/ui";
 import { useQuery } from "@/hooks/use-query";
 import { EventList } from "./event-list";
+import { ExportMenu } from "@/components/export-menu";
+import { toCsv, toJson } from "@/lib/export";
 import { ViewTabs } from "@/features/executions/view-tabs";
 
 export function ActivityScreen() {
@@ -41,6 +43,35 @@ export function ActivityScreen() {
       <PageHeader
         title="Executions"
         description="One timeline of everything that happened across all automations, newest first."
+        actions={
+          <ExportMenu
+            count={q.data?.length ?? 0}
+            files={[
+              {
+                label: "Download CSV",
+                filename: "activity-{date}.csv",
+                mime: "text/csv",
+                build: () =>
+                  toCsv(
+                    ["Time", "Automation", "Run id", "Type", "Message"],
+                    (q.data ?? []).map((e) => [
+                      e.occurredAt,
+                      e.automationName,
+                      e.runId,
+                      e.type,
+                      e.message,
+                    ]),
+                  ),
+              },
+              {
+                label: "Download JSON",
+                filename: "activity-{date}.json",
+                mime: "application/json",
+                build: () => toJson(q.data ?? []),
+              },
+            ]}
+          />
+        }
       />
       <ViewTabs />
       <form
