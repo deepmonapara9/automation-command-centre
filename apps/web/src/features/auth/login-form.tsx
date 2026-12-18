@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { MailCheck, Sparkles } from "lucide-react";
@@ -24,6 +24,23 @@ export function LoginForm({ enabled }: { enabled: boolean }) {
   const [state, setState] = useState<State>(
     params.get("error") ? { kind: "error", message: params.get("error")! } : { kind: "idle" },
   );
+
+  // Supabase reports a bad link in the address after a "#". Say so, then tidy the address.
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    if (!hash.get("error")) return;
+    const expired =
+      hash.get("error_code") === "otp_expired" || hash.get("error") === "access_denied";
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setState({
+      kind: "error",
+      message: expired
+        ? "That sign-in link has expired or was already used. Each link works once. Request a new one and open it only once."
+        : "That sign-in link did not work. Request a new one.",
+    });
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, []);
+
   const invalid = touched && !EMAIL.test(email.trim()) ? "Enter a valid email address." : null;
 
   async function submit(e: React.FormEvent) {
@@ -106,7 +123,6 @@ export function LoginForm({ enabled }: { enabled: boolean }) {
                   autoFocus
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  onBlur={() => setTouched(true)}
                   aria-invalid={!!invalid}
                   placeholder="you@example.com"
                 />

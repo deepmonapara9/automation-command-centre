@@ -80,6 +80,20 @@ test("a used or missing link code explains itself", async ({ page }) => {
   await expect(page.getByRole("main").getByRole("alert")).toContainText("missing its code");
 });
 
+test("a spent or expired emailed link says so, and leaves no error in the address", async ({
+  page,
+}) => {
+  await page.goto(
+    "/login#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired",
+  );
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "expired or was already used",
+  );
+  await expect(page).toHaveURL(/\/login$/);
+  // No confusing "valid email" message before anyone has typed anything.
+  await expect(page.getByText("Enter a valid email address.")).toHaveCount(0);
+});
+
 test("signing out returns to the sign-in page", async ({ request }) => {
   const res = await request.post("/auth/signout", { maxRedirects: 0 });
   expect(res.status()).toBe(303);
