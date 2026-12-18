@@ -1,0 +1,60 @@
+/* Other: service worker.
+ * It keeps the app opening fast and shows a friendly page when there is no connection.
+ * It never stores pages or account data: only the app's own files (scripts, styles, fonts, icons)
+ * and one generic offline page. Sign-in, API and data requests always go to the network. */
+const VERSION = "v1";
+const STATIC = `other-static-${VERSION}`;
+const SHELL = `other-shell-${VERSION}`;
+const PRECACHE = ["/offline", "/pwa-icon/192", "/pwa-icon/512"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL)
+      .then((c) => c.addAll(PRECACHE))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => ![STATIC, SHELL].includes(k)).map((k) => caches.delete(k))),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+const isStaticAsset = (url) =>
+  url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/pwa-icon/");
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Page loads: always the network. If there is none, the offline page.
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req).catch(async () => (await caches.match("/offline")) || Response.error()),
+    );
+    return;
+  }
+
+  // Hashed build files never change, so keep them and serve them instantly.
+  if (isStaticAsset(url)) {
+    event.respondWith(
+      caches.open(STATIC).then(async (cache) => {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      }),
+    );
+  }
+  // Everything else (data, sign-in, live updates) is left to the network.
+});

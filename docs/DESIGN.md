@@ -39,3 +39,9 @@ Nunito (variable), self-hosted from the `@fontsource-variable/nunito` package, r
 - Approvals keep Save draft, Reject and Approve fixed above the tab bar.
 - Touch targets are at least 44px tall; controls are 16px text; toasts appear at the top so they never cover the tabs.
 - A browser test opens every page at phone width and fails if anything scrolls sideways.
+
+## Installable app (PWA)
+- `app/manifest.ts` (name, standalone display, icons, shortcuts to Approvals, Automations and Runs), icons drawn at build time by `app/pwa-icon/[kind]` (192, 512, maskable, Apple 180).
+- `public/sw.js`: keeps the app's own build files and one generic `/offline` page. It never stores pages or account data; page loads, sign-in and data always use the network. Registered in production only.
+- Install: Settings has an "Install the app" card (real button where the browser allows, steps for iPhone), and Help shows the same button when available.
+- Not included: push notifications and working offline with data. Both would need new decisions about storing account data on the device.

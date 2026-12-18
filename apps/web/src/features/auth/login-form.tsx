@@ -79,7 +79,7 @@ export function LoginForm({ enabled }: { enabled: boolean }) {
             <Sparkles className="size-5" />
           </span>
           <div>
-            <h1 className="text-lg font-semibold leading-tight">Command Centre</h1>
+            <h1 className="text-lg font-semibold leading-tight">Other</h1>
             <p className="text-xs text-subtle">Sign in with a link sent to your email</p>
           </div>
         </div>

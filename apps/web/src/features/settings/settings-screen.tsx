@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { repos, useQuery } from "@/hooks/use-query";
+import { InstallCard } from "@/features/settings/install-card";
 import { SpendingCard } from "@/features/spending/spending";
 import { isDemo } from "@/lib/supabase/config";
 
@@ -146,6 +147,7 @@ function Form({ initial }: { initial: UserSettings }) {
 
       <div className="space-y-4">
         <SpendingCard limitUsd={initial.monthlyLimitUsd} />
+        <InstallCard />
         <Card>
           <CardHeader title="Writing style" />
           <p className="p-4 text-sm text-muted">

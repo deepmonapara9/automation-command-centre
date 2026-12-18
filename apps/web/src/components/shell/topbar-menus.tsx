@@ -24,6 +24,7 @@ import { cn } from "@/lib/cn";
 import { relative } from "@/lib/format";
 import { isDemo } from "@/lib/supabase/config";
 import { useTheme, type ThemeChoice } from "@/lib/theme";
+import { useInstall } from "@/lib/install";
 
 const THEMES: { value: ThemeChoice; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "System", icon: Monitor },
@@ -67,6 +68,7 @@ const SHORTCUTS: [string, string][] = [
 ];
 
 export function HelpMenu() {
+  const { state, install } = useInstall();
   return (
     <PopoverPanel
       width="w-80"
@@ -94,6 +96,15 @@ export function HelpMenu() {
           Nothing is published without your approval. In the command palette you can also describe
           an automation in your own words.
         </p>
+        {state === "available" && (
+          <button
+            type="button"
+            onClick={() => void install()}
+            className="block text-sm font-medium text-accent underline underline-offset-2"
+          >
+            Install the app
+          </button>
+        )}
         <a
           href="https://github.com/deepmonapara9/automation-command-centre#readme"
           target="_blank"

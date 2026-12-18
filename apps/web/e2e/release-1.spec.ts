@@ -451,3 +451,43 @@ test("the app uses the Nunito font", async ({ page }) => {
   });
   expect(loaded).toBe(true);
 });
+
+test("the app can be installed: manifest, icons and shortcuts are served", async ({ request }) => {
+  const res = await request.get("/manifest.webmanifest");
+  expect(res.ok()).toBe(true);
+  const m = await res.json();
+  expect(m).toMatchObject({ name: "Other", display: "standalone", start_url: "/", scope: "/" });
+  const purposes = m.icons.map((i: { purpose: string }) => i.purpose);
+  expect(purposes).toContain("any");
+  expect(purposes).toContain("maskable");
+  expect(m.icons.some((i: { sizes: string }) => i.sizes === "512x512")).toBe(true);
+  expect(m.shortcuts.length).toBeGreaterThan(0);
+  for (const icon of m.icons) {
+    const r = await request.get(icon.src);
+    expect(r.status(), icon.src).toBe(200);
+    expect(r.headers()["content-type"]).toContain("image/png");
+  }
+  const sw = await request.get("/sw.js");
+  expect(sw.ok()).toBe(true);
+  expect(sw.headers()["cache-control"]).toContain("no-cache");
+});
+
+test("the service worker starts and keeps the offline page ready", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Evening Build-in-Public Post").first()).toBeVisible();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const ready = await page.evaluate(async () => !!(await caches.match("/offline")));
+  expect(ready).toBe(true);
+  await page.goto("/offline");
+  await expect(page.getByRole("heading", { name: "You are offline" })).toBeVisible();
+});
+
+test("settings explains how to install the app", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByText("Install the app")).toBeVisible();
+  await expect(page.getByText(/Add Other to your home screen/)).toBeVisible();
+});

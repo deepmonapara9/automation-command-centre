@@ -8,7 +8,7 @@ test("signed-out visitors are sent to sign in, and keep where they were going", 
 }) => {
   await page.goto("/approvals?id=appr-1");
   await expect(page).toHaveURL(/\/login\?next=%2Fapprovals%3Fid%3Dappr-1$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Command Centre" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Other" })).toBeVisible();
   // The sign-in page stands alone: no sidebar.
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
 });
@@ -98,4 +98,17 @@ test("signing out returns to the sign-in page", async ({ request }) => {
   const res = await request.post("/auth/signout", { maxRedirects: 0 });
   expect(res.status()).toBe(303);
   expect(res.headers()["location"]).toContain("/login");
+});
+
+test("the install files are reachable without signing in", async ({ request }) => {
+  for (const path of [
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/offline",
+    "/pwa-icon/192",
+    "/pwa-icon/maskable",
+  ]) {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expect(res.status(), `${path} must not redirect to sign-in`).toBe(200);
+  }
 });
