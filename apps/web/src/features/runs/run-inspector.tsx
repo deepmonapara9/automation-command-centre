@@ -17,6 +17,7 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { repos, useQuery } from "@/hooks/use-query";
+import { parseDigest } from "@/lib/digest";
 import { duration, formatDateTime, relative, usd } from "@/lib/format";
 import { RUN_STATUS, STEP_STATUS } from "@/lib/status";
 
@@ -281,6 +282,8 @@ export function RunInspector({ runId }: { runId: string }) {
                 </div>
               </Card>
 
+              <DigestResult steps={steps} />
+
               <Card>
                 <CardHeader title="Steps" />
                 {steps.length === 0 ? (
@@ -378,6 +381,53 @@ function SettleUnclear({ runId }: { runId: string }) {
             It is not there: allow a retry
           </Button>
         </div>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * What a digest or report run produced. It is saved in the run's steps, and without this it would be
+ * buried in raw step output. Runs that ask for approval show their draft on the Approvals screen instead.
+ */
+function DigestResult({ steps }: { steps: ExecutionStep[] }) {
+  if (steps.some((s) => s.type === "approval.request")) return null;
+  const done = steps
+    .filter((s) => s.type === "content.generate" && s.status === "COMPLETED")
+    .sort((a, b) => b.attempt - a.attempt)[0];
+  const text = typeof done?.output?.text === "string" ? done.output.text : "";
+  const digest = text ? parseDigest(text) : null;
+  if (!digest) return null;
+  return (
+    <Card>
+      <CardHeader title="Result" />
+      <div className="space-y-2 p-4 text-sm">
+        <p className="font-medium">{digest.heading}</p>
+        {digest.items.length === 0 ? (
+          <p className="text-muted">Nothing met the bar this time.</p>
+        ) : (
+          <ul className="list-disc space-y-1.5 pl-5">
+            {digest.items.map((item) => (
+              <li key={item.title + (item.url ?? "")}>
+                {item.url ? (
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="text-accent underline underline-offset-2"
+                  >
+                    {item.title}
+                  </a>
+                ) : (
+                  item.title
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs text-subtle">
+          Saved with this run. Nothing was sent or posted anywhere.
+        </p>
       </div>
     </Card>
   );
