@@ -196,6 +196,8 @@ export const mapApproval = (r: ApprovalRow): Approval => ({
   reviewedAt: r.reviewed_at,
   note: r.note,
   approvedText: typeof r.approved_action?.text === "string" ? r.approved_action.text : null,
+  draftedBy:
+    typeof r.proposed_action.provider === "string" ? r.proposed_action.provider : undefined,
   createdAt: r.created_at,
   demo: false,
 });

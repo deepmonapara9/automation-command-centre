@@ -237,6 +237,7 @@ function Review({ detail }: { detail: ApprovalDetail }) {
           <KeyValue
             items={[
               ["Action", a.action],
+              ...(a.draftedBy ? [["Drafted by", a.draftedBy] as [string, string]] : []),
               [
                 "Posts from",
                 <span key="t" className="font-mono">

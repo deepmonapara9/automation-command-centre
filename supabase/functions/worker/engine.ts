@@ -1,0 +1,366 @@
+// Pure logic for the run engine. No Deno or network code here, so it is unit-tested from apps/web.
+// Rules that also exist in @acc/contracts (X length, draft checks, next-run time) are repeated because
+// an Edge Function cannot import the workspace package. Tests keep the two in step.
+
+// ---------------------------------------------------------------------------------------------
+// X post rules
+// ---------------------------------------------------------------------------------------------
+
+const X_LIMIT = 280;
+const X_LINK = 23;
+const BANNED = ["guaranteed", "100% safe", "act now"];
+
+export function xLength(text: string): number {
+  return text.replace(/https?:\/\/\S+/g, "x".repeat(X_LINK)).length;
+}
+
+/** First problem with a draft, or null. Same checks as validateDraft in @acc/contracts. */
+export function draftProblem(text: string): string | null {
+  if (!text.trim()) return "The post is empty.";
+  const len = xLength(text);
+  if (len > X_LIMIT) return `${len - X_LIMIT} characters over the ${X_LIMIT} limit.`;
+  const lower = text.toLowerCase();
+  for (const word of BANNED)
+    if (lower.includes(word)) return `Contains the banned phrase “${word}”.`;
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Similarity: a new post must not be close to anything posted or drafted in the last 90 days.
+// ---------------------------------------------------------------------------------------------
+
+const words = (t: string) =>
+  new Set(
+    t
+      .toLowerCase()
+      .replace(/https?:\/\/\S+/g, " ")
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 2),
+  );
+
+export function similarity(a: string, b: string): number {
+  const x = words(a);
+  const y = words(b);
+  if (!x.size || !y.size) return 0;
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared++;
+  return shared / (x.size + y.size - shared);
+}
+
+export const SIMILARITY_LIMIT = 0.6;
+
+export function tooSimilar(text: string, previous: string[]): string | null {
+  for (const p of previous) {
+    if (similarity(text, p) >= SIMILARITY_LIMIT)
+      return "Too similar to a post from the last 90 days.";
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Research: feeds are fetched only from public addresses, and their text is data, never instructions.
+// ---------------------------------------------------------------------------------------------
+
+export const DEFAULT_FEEDS = [
+  "https://hnrss.org/frontpage?points=100",
+  "https://simonwillison.net/atom/everything/",
+  "https://github.blog/feed/",
+];
+
+/** Returns why a URL may not be fetched, or null if it is a public http(s) address. */
+export function blockedUrl(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return "Not a valid address.";
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:")
+    return "Only http and https addresses are allowed.";
+  if (u.username || u.password) return "Addresses with credentials are not allowed.";
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host.includes(".") && !host.includes(":")) return "Internal host names are not allowed.";
+  if (/(^|\.)(localhost|local|internal|localdomain|lan|home|corp)$/.test(host))
+    return "Internal host names are not allowed.";
+  if (isPrivateIp(host)) return "Private network addresses are not allowed.";
+  return null;
+}
+
+export function isPrivateIp(ip: string): boolean {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      a >= 224
+    );
+  }
+  if (ip.includes(":")) {
+    const l = ip.toLowerCase();
+    if (l === "::" || l === "::1") return true;
+    if (l.startsWith("fc") || l.startsWith("fd") || l.startsWith("fe80")) return true;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(l);
+    if (mapped) return isPrivateIp(mapped[1]!);
+    // URL parsing rewrites ::ffff:10.0.0.1 as ::ffff:a00:1, so read the hex form too.
+    const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(l);
+    if (hex) {
+      const hi = parseInt(hex[1]!, 16);
+      const lo = parseInt(hex[2]!, 16);
+      return isPrivateIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
+  }
+  return /^0x[0-9a-f]+$/i.test(ip) || /^\d+$/.test(ip); // decimal or hex integer forms of an address
+}
+
+export type FeedItem = {
+  title: string;
+  link: string;
+  date: string | null;
+  summary: string;
+  feed: string;
+};
+
+const entities: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+function decode(s: string): string {
+  return s
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+      if (e[0] === "#") {
+        const code =
+          e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return Number.isFinite(code) && code > 0 && code < 0x110000
+          ? String.fromCodePoint(code)
+          : m;
+      }
+      return entities[e.toLowerCase()] ?? m;
+    });
+}
+
+/** Plain text only: tags removed, entities decoded, whitespace collapsed. */
+export function plain(s: string, max = 300): string {
+  const text = decode(decode(s).replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+
+const tag = (block: string, name: string) => {
+  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i").exec(block);
+  return m ? m[1]! : null;
+};
+
+/** Reads RSS (<item>) and Atom (<entry>) feeds. */
+export function parseFeed(xml: string, feed: string): FeedItem[] {
+  const out: FeedItem[] = [];
+  const blocks = [...xml.matchAll(/<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)].map(
+    (m) => m[2]!,
+  );
+  for (const b of blocks) {
+    const title = plain(tag(b, "title") ?? "", 200);
+    let link = plain(tag(b, "link") ?? "", 500);
+    if (!link) {
+      const href = /<link[^>]*\shref=["']([^"']+)["'][^>]*>/i.exec(b);
+      link = href ? decode(href[1]!) : "";
+    }
+    const rawDate =
+      tag(b, "pubDate") ?? tag(b, "published") ?? tag(b, "updated") ?? tag(b, "dc:date");
+    const t = rawDate ? Date.parse(plain(rawDate, 60)) : NaN;
+    if (!title || !link || blockedUrl(link)) continue;
+    out.push({
+      title,
+      link,
+      date: Number.isFinite(t) ? new Date(t).toISOString() : null,
+      summary: plain(tag(b, "description") ?? tag(b, "summary") ?? tag(b, "content") ?? "", 240),
+      feed,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Assessing sources: relevance, recency and reliability. If nothing is good enough, no post.
+// ---------------------------------------------------------------------------------------------
+
+export type Scored = FeedItem & {
+  score: number;
+  relevance: number;
+  recency: number;
+  reliability: number;
+};
+export const SCORE_THRESHOLD = 0.45;
+
+export function scoreItem(item: FeedItem, topics: string[], now: Date, reliability = 0.8): Scored {
+  const text = `${item.title} ${item.summary}`.toLowerCase();
+  const terms = topics.flatMap((t) => t.toLowerCase().split(/\s+/)).filter((t) => t.length > 1);
+  const hit = terms.filter((t) =>
+    new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text),
+  );
+  const relevance = terms.length
+    ? Math.min(1, new Set(hit).size / Math.max(1, Math.min(terms.length, 2)))
+    : 0;
+  const ageDays = item.date
+    ? Math.max(0, (now.getTime() - Date.parse(item.date)) / 86_400_000)
+    : 14;
+  const recency = ageDays <= 1 ? 1 : Math.max(0, 1 - (ageDays - 1) / 13);
+  const score = relevance === 0 ? 0 : 0.5 * relevance + 0.3 * recency + 0.2 * reliability;
+  return { ...item, relevance, recency, reliability, score: Math.round(score * 1000) / 1000 };
+}
+
+export function assess(items: FeedItem[], topics: string[], now: Date, keep = 3): Scored[] {
+  const seen = new Set<string>();
+  return items
+    .filter((i) => (seen.has(i.link) ? false : (seen.add(i.link), true)))
+    .map((i) => scoreItem(i, topics, now))
+    .filter((s) => s.score >= SCORE_THRESHOLD)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, keep);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drafting. The template provider only restates what a source says, and is labelled as such.
+// ---------------------------------------------------------------------------------------------
+
+const hostOf = (link: string) => {
+  try {
+    return new URL(link).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+
+/** A draft built from one source's own title. No AI, nothing invented. `n` picks the n-th source. */
+export function templateDraft(sources: Scored[], n = 0): string {
+  const s = sources[n % Math.max(1, sources.length)];
+  if (!s) return "";
+  const text = `Worth reading: “${s.title}” (${hostOf(s.link)})`;
+  return text.length > 270 ? `${text.slice(0, 267)}…` : text;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Schedules: the next time a simple cron fires, keeping local time through daylight saving.
+// ---------------------------------------------------------------------------------------------
+
+export function nextRunAt(cron: string, timezone: string, after: Date): Date | null {
+  const parts = cron.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [min, hour, dom, mon, dow] = parts as [string, string, string, string, string];
+  if (dom !== "*" || mon !== "*" || !/^\d+$/.test(min) || !/^\d+$/.test(hour)) return null;
+  const minute = Number(min);
+  const h = Number(hour);
+  if (minute > 59 || h > 23) return null;
+  const days = parseDays(dow);
+  if (!days) return null;
+  const p = fmt(after, timezone);
+  for (let offset = 0; offset <= 8; offset++) {
+    const day = new Date(Date.UTC(p.year, p.month - 1, p.day + offset));
+    if (!days.has(day.getUTCDay())) continue;
+    const at = zoned(
+      day.getUTCFullYear(),
+      day.getUTCMonth() + 1,
+      day.getUTCDate(),
+      h,
+      minute,
+      timezone,
+    );
+    if (at.getTime() > after.getTime()) return at;
+  }
+  return null;
+}
+
+function parseDays(field: string): Set<number> | null {
+  if (field === "*") return new Set([0, 1, 2, 3, 4, 5, 6]);
+  const out = new Set<number>();
+  for (const piece of field.split(",")) {
+    const m = /^(\d)(?:-(\d))?$/.exec(piece);
+    if (!m) return null;
+    const a = Number(m[1]);
+    const b = m[2] === undefined ? a : Number(m[2]);
+    if (a > 7 || b > 7 || a > b) return null;
+    for (let i = a; i <= b; i++) out.add(i % 7);
+  }
+  return out.size ? out : null;
+}
+
+function fmt(date: Date, timeZone: string) {
+  const f = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  });
+  const o: Record<string, number> = {};
+  for (const part of f.formatToParts(date))
+    if (part.type !== "literal") o[part.type] = Number(part.value);
+  return o as {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second: number;
+  };
+}
+
+function zoned(y: number, m: number, d: number, h: number, min: number, tz: string): Date {
+  const offset = (at: Date) => {
+    const p = fmt(at, tz);
+    return (
+      Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) -
+      Math.floor(at.getTime() / 1000) * 1000
+    );
+  };
+  const guess = Date.UTC(y, m - 1, d, h, min);
+  const first = guess - offset(new Date(guess));
+  return new Date(guess - offset(new Date(first)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Resuming a run: which step is next, from what is already saved.
+// ---------------------------------------------------------------------------------------------
+
+export type StepRow = { step_key: string; attempt: number; status: string; output: unknown };
+export type PlanStep = {
+  key: string;
+  type: string;
+  needs?: string[];
+  config?: Record<string, unknown>;
+};
+
+export type Next =
+  | { kind: "run"; step: PlanStep; attempt: number }
+  | { kind: "wait"; reason: string }
+  | { kind: "done" };
+
+/** Finished steps keep their results and are not repeated. A retry adds a new attempt. */
+export function nextStep(plan: PlanStep[], rows: StepRow[]): Next {
+  for (const step of plan) {
+    const mine = rows.filter((r) => r.step_key === step.key);
+    const latest = mine.sort((a, b) => b.attempt - a.attempt)[0];
+    if (latest && (latest.status === "COMPLETED" || latest.status === "SKIPPED")) continue;
+    if (!latest) return { kind: "run", step, attempt: 1 };
+    if (latest.status === "PENDING") return { kind: "run", step, attempt: latest.attempt };
+    if (latest.status === "RUNNING" && step.type === "approval.request")
+      return { kind: "wait", reason: "Waiting for approval." };
+    if (latest.status === "RUNNING") return { kind: "run", step, attempt: latest.attempt };
+    return { kind: "wait", reason: "A step failed and has not been retried." };
+  }
+  return { kind: "done" };
+}

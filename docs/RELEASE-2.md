@@ -28,19 +28,24 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 
 - Real repositories (`apps/web/src/data/supabase`): the `Repositories` interface implemented on Supabase and used whenever sign-in is on. Migration `supabase/migrations/20261218010000_release2_user_actions.sql` adds the checked database functions (`create_automation`, `set_automation_status`, `cancel_run`, `edit_draft`, `decide_approval`, `expire_approvals`). Users cannot write runs, events or approvals directly. Not live yet, and the UI says so: run now, retry, failure explanations, connecting X (`Repositories.capabilities`).
 
+- Run engine: `supabase/functions/worker` (an Edge Function) plus migrations `..._release2_run_engine.sql` and `..._step_event_wording.sql`. pg_cron wakes it every minute. Scheduled runs are idempotent per scheduled time, only one run of an automation is active at a time (a second is recorded as cancelled with the reason), missed runs are not replayed, schedules keep their local time through daylight saving. Steps: RSS research (public addresses only), source assessment (relevance, recency, reliability), drafting, validation with up to two redrafts, approval, publish. Run now and retry work. The worker proves each call with a secret kept in the vault.
+- Not built: publishing to X (the run fails with `X_NOT_CONNECTED`, keeps the approved draft, and is retryable), AI drafting has not been run (needs `ANTHROPIC_API_KEY`), failure explanations, the Claude Code agent runner (needs somewhere to run).
+
 ### How it was verified
 
-- 19 database checks run as two impersonated users inside a transaction that always rolled back: second-user isolation across 7 tables, no forged events, one decision per approval, expiry, stale revisions, server-side draft validation, gapless event sequence, immutable events, pause/resume/archive.
-- 7 integration tests drive the real repository code as two real signed-in users against the live project (`repositories.integration.test.ts`). Then the screens were viewed signed in. All test users and rows were deleted afterwards.
-- Not tested: two decisions on one approval at the very same instant. It relies on the row lock (`for update`) and was only tested sequentially.
+- 19 database checks run as two impersonated users inside a transaction that always rolled back (isolation across 7 tables, no forged events, one decision per approval, expiry, stale revisions, server-side validation, gapless events, immutable events, pause/resume/archive).
+- 7 + 7 integration tests drive the real repositories and the deployed worker as two real signed-in users against the live project: approve, publish refused clearly, retry as attempt 2 without repeating research, run now with the active-run rule, pause cancelling a run, gapless events, and a second user unable to run or retry anything.
+- The cron job fired the worker unattended and ran a due automation to "Nothing worth posting today" with the later steps skipped and no draft created.
+- 19 unit tests for the engine's pure logic, including address safety (a hex-form IPv6 address that slipped past the first version was caught by a test) and parity with the rules in `@acc/contracts`.
+- Not tested: two decisions on one approval at the very same instant (relies on a row lock); two workers claiming the same run (relies on `skip locked` and a lease); the Claude drafting path; redrafting after a failed validation with real AI.
+- All test users and rows were deleted afterwards.
 
 ## Next, in order
 
-1. Run engine: schedule, manual run, step handlers, approval wait, publish-once. This unlocks run now, retry and real runs on screen.
-2. RSS research, source assessment and drafting through the provider abstraction.
-3. X connection (OAuth) and publishing, once an X developer app and test account exist.
-4. Switch sign-in on in production (set the two Supabase variables on Vercel, after the Supabase URL settings and an email sender are in place).
-5. Release 2 acceptance tests from the PRD.
+1. X connection (OAuth) and real publishing, once an X developer app and test account exist. Until then approved posts fail at the publish step.
+2. Set `ANTHROPIC_API_KEY` as an Edge Function secret to switch drafting from the template to Claude, then run it once and check the output.
+3. Switch sign-in on in production (set the two Supabase variables on Vercel, after the Supabase URL settings and an email sender are in place).
+4. Release 2 acceptance tests from the PRD (publish-once under a worker stop, two simultaneous decisions).
 
 ## Open concern: the Claude Code agent
 

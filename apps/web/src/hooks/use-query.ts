@@ -5,6 +5,7 @@ import type { Repositories } from "@acc/contracts";
 import { repositories } from "@/data";
 import { dataVersion } from "@/data/version";
 import { store } from "@/mocks/store";
+import { authEnabled } from "@/lib/supabase/config";
 
 export type Query<T> = {
   data: T | undefined;
@@ -49,6 +50,13 @@ export function useQuery<T>(read: (repos: Repositories) => Promise<T>, deps: unk
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, tick, ...deps]);
+
+  // With real data the worker changes things in the background, so look again every 15 seconds.
+  useEffect(() => {
+    if (!authEnabled) return;
+    const id = setInterval(() => setTick((t) => t + 1), 15_000);
+    return () => clearInterval(id);
+  }, []);
 
   const reload = useCallback(() => {
     setState((s) => ({ ...s, loading: true, error: null }));

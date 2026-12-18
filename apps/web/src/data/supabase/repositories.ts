@@ -38,7 +38,7 @@ const RUN_SELECT = "*, automations(name), automation_versions(version)";
 const EVENT_SELECT = "*, automations(name)";
 const APPROVAL_SELECT = "*, automation_runs(automation_id, automations(name))";
 const NOT_LIVE =
-  "Running automations, retrying, failure explanations and the X connection arrive with the run engine. They are not live yet.";
+  "Failure explanations arrive in release 4, and connecting X needs an X developer app. Neither is live yet.";
 
 let client: SupabaseClient | null = null;
 const sb = (): SupabaseClient => (client ??= createClient());
@@ -127,6 +127,13 @@ async function loadRuns(
   const rows = check(await q) as unknown as RunRow[];
   const { usage, xCost } = await usageByRun(rows.map((r) => r.id));
   return { runs: rows.map((r) => mapRun(r, usage.get(r.id))), xCost };
+}
+
+async function fetchRun(id: string): Promise<Run | null> {
+  const row = check(
+    await sb().from("automation_runs").select(RUN_SELECT).eq("id", id).maybeSingle(),
+  ) as unknown as RunRow | null;
+  return row ? mapRun(row, undefined) : null;
 }
 
 async function currentSettings(): Promise<UserSettings> {
@@ -233,7 +240,9 @@ const automationsRepo: Repositories["automations"] = {
       p_next_run: next?.toISOString() ?? null,
     });
     if (res.error) return failFrom(res.error);
-    return done(ok(mapAutomation(res.data as AutomationRow, null)));
+    const created = mapAutomation(res.data as AutomationRow, null);
+    if (input.runNow) await automationsRepo.runNow(created.id);
+    return done(ok(created));
   },
 
   async pause(id, runPolicy = "finish") {
@@ -267,8 +276,12 @@ const automationsRepo: Repositories["automations"] = {
     return done(ok(mapAutomation(res.data as AutomationRow, null)));
   },
 
-  async runNow() {
-    return fail("unavailable", NOT_LIVE);
+  async runNow(id) {
+    // The worker picks the run up within a minute. The key makes a double click start one run.
+    const res = await sb().rpc("run_now", { p_automation: id, p_key: crypto.randomUUID() });
+    if (res.error) return failFrom(res.error);
+    const run = await fetchRun((res.data as { id: string }).id);
+    return done(run ? ok(run) : fail("not_found", "Run not found."));
   },
 };
 
@@ -307,8 +320,11 @@ const runsRepo: Repositories["runs"] = {
     return done(ok(mapRun(data as unknown as RunRow, undefined)));
   },
 
-  async retry() {
-    return fail("unavailable", NOT_LIVE);
+  async retry(id) {
+    const res = await sb().rpc("retry_run", { p_run: id });
+    if (res.error) return failFrom(res.error);
+    const run = await fetchRun(id);
+    return done(run ? ok(run) : fail("not_found", "Run not found."));
   },
 
   async explain() {
@@ -497,8 +513,8 @@ const settingsRepo: Repositories["settings"] = {
 
 export const supabaseRepositories: Repositories = {
   capabilities: {
-    runNow: false,
-    retry: false,
+    runNow: true,
+    retry: true,
     explainFailures: false,
     connectIntegrations: false,
     unavailableNote: NOT_LIVE,

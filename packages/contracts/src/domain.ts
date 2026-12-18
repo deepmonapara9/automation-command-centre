@@ -173,6 +173,8 @@ export const Approval = z.object({
   reviewedAt: Iso.nullable(),
   note: z.string().nullable(),
   approvedText: z.string().nullable(),
+  /** What wrote the draft, for example "template (no AI provider connected)". */
+  draftedBy: z.string().optional(),
   createdAt: Iso,
   demo: z.boolean(),
 });
