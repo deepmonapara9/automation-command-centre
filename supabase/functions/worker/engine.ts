@@ -196,6 +196,8 @@ export function parseFeed(xml: string, feed: string): FeedItem[] {
 // ---------------------------------------------------------------------------------------------
 
 export type Scored = FeedItem & {
+  /** What the article page itself says (its description or first paragraph), when it could be read. */
+  detail?: string;
   score: number;
   relevance: number;
   recency: number;
@@ -263,11 +265,47 @@ export function firstSentence(summary: string, title: string): string {
  * A draft built only from one source's own words: its title, one of its own sentences, and where
  * it is from. No AI, nothing invented, no link. `n` picks the n-th source.
  */
+/** The most informative sentence we have: from the article page first, then the feed's summary. */
+export function bestSentence(s: Scored): string {
+  return (s.detail ? firstSentence(s.detail, s.title) : "") || firstSentence(s.summary, s.title);
+}
+
+/**
+ * What an article page says about itself: its description tag, or failing that its first long paragraph.
+ * Returned as plain text only; markup is stripped and the length is capped.
+ */
+export function pageDetail(html: string): string {
+  const meta = (names: string[]) => {
+    for (const tagMatch of html.matchAll(/<meta\b[^>]*>/gi)) {
+      const t = tagMatch[0];
+      const key = /\b(?:property|name)=["']([^"']+)["']/i.exec(t)?.[1]?.toLowerCase();
+      if (!key || !names.includes(key)) continue;
+      const content = /\bcontent=(?:"([^"]*)"|'([^']*)')/i.exec(t);
+      const v = plain(content?.[1] ?? content?.[2] ?? "", 400);
+      if (v.length >= 40) return v;
+    }
+    return "";
+  };
+  const fromMeta = meta(["og:description", "twitter:description", "description"]);
+  if (fromMeta) return fromMeta;
+  for (const p of html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
+    const v = plain(p[1] ?? "", 400);
+    if (v.length >= 80 && !/cookie|subscribe|sign up|javascript/i.test(v)) return v;
+  }
+  return "";
+}
+
+/** Sources that have something to say come first; the order is otherwise kept. */
+export function bestFirst(sources: Scored[]): Scored[] {
+  return [...sources].sort((a, b) => Number(!!bestSentence(b)) - Number(!!bestSentence(a)));
+}
+
 export function templateDraft(sources: Scored[], n = 0): string {
-  const s = sources[n % Math.max(1, sources.length)];
+  const ordered = bestFirst(sources);
+  const s = ordered[n % Math.max(1, ordered.length)];
   if (!s) return "";
   const host = hostOf(s.link);
-  const sentence = firstSentence(s.summary, s.title);
+  const sentence = bestSentence(s);
   const plain = `Worth reading: “${s.title}” (${host})`;
   const rich = sentence ? `Worth reading: “${s.title}” — ${sentence} (${host})` : plain;
   const text = rich.length <= 270 ? rich : plain;
@@ -288,7 +326,8 @@ function shorten(t: string, max: number): string {
  * Up to three different posts built only from the chosen sources, so a person can pick the one that
  * reads best instead of getting a single fixed shape. Every option passes the same checks as a draft.
  */
-export function templateOptions(sources: Scored[]): DraftOption[] {
+export function templateOptions(all: Scored[]): DraftOption[] {
+  const sources = bestFirst(all);
   const out: DraftOption[] = [];
   const add = (label: string, raw: string) => {
     const text = raw.trim();
@@ -315,7 +354,7 @@ export function templateOptions(sources: Scored[]): DraftOption[] {
   }
 
   const s = second ?? first;
-  const sentence = firstSentence(s.summary, s.title);
+  const sentence = bestSentence(s);
   const body = sentence
     ? `${shorten(s.title, 110)}\n\n${sentence}\n\nSource: ${hostOf(s.link)}`
     : `Worth a look: ${shorten(s.title, 150)}\n\nSource: ${hostOf(s.link)}`;

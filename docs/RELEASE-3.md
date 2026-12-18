@@ -26,4 +26,5 @@
 
 ## Draft options
 - For the daily X automation, the template drafter now offers up to three different posts from the same sources (one story, a short roundup, a second story). They are saved with the approval and shown under "Other options from the same sources" with a "Use this one" button that puts the text in the editor. They pass the same length, phrase and no-link checks as a draft.
+- The worker also reads each chosen article page (description tag, or first long paragraph) and keeps it as `detail`, so a post can use a real sentence even when the feed gives none. The main draft prefers a source that has such a sentence. Page reads use the same address checks as feeds.
 - Without an AI model the options only rearrange what the feeds say, so quality depends on the feeds' summaries. Claude API drafting (`ANTHROPIC_API_KEY`) writes real prose and is the proper fix.

@@ -10,6 +10,7 @@ import {
   isPrivateIp,
   nextRunAt,
   nextStep,
+  pageDetail,
   parseFeed,
   digestEmail,
   templateDraft,
@@ -239,7 +240,7 @@ async function runStep(
       const rs = plan.find((p) => p.type === "research.web");
       const research = outputOf(rs?.key ?? "") as { items?: FeedItem[] } | null;
       const topics = (rs?.config?.topics as string[] | undefined) ?? [];
-      const chosen = assess(research?.items ?? [], topics, new Date());
+      const chosen = await enrich(assess(research?.items ?? [], topics, new Date()));
       const output = { considered: research?.items?.length ?? 0, chosen };
       if (!chosen.length) {
         return {
@@ -535,7 +536,28 @@ async function checkLinks(urls: string[]) {
   return { checked: checked.length, failed: checked.filter((c) => !c.ok).length, results: checked };
 }
 
-async function fetchText(url: string, hops = 3): Promise<string> {
+/**
+ * Reads each chosen article page for what it says about itself, so a post can use more than the feed's
+ * thin summary. A page that cannot be read is simply left as it was. Same address checks as feeds.
+ */
+async function enrich(chosen: Scored[]): Promise<Scored[]> {
+  return Promise.all(
+    chosen.map(async (c) => {
+      try {
+        const detail = pageDetail(await fetchText(c.link, 2, "text/html,*/*"));
+        return detail ? { ...c, detail } : c;
+      } catch {
+        return c;
+      }
+    }),
+  );
+}
+
+async function fetchText(
+  url: string,
+  hops = 3,
+  accept = "application/rss+xml, application/atom+xml, text/xml, */*",
+): Promise<string> {
   const why = blockedUrl(url);
   if (why) throw new Error(why);
   await assertPublicDns(new URL(url).hostname);
@@ -544,13 +566,13 @@ async function fetchText(url: string, hops = 3): Promise<string> {
     signal: AbortSignal.timeout(8000),
     headers: {
       "User-Agent": "automation-command-centre/1 (feed reader)",
-      Accept: "application/rss+xml, application/atom+xml, text/xml, */*",
+      Accept: accept,
     },
   });
   if ([301, 302, 303, 307, 308].includes(res.status)) {
     const to = res.headers.get("location");
     if (!to || hops <= 0) throw new Error("Too many redirects.");
-    return fetchText(new URL(to, url).toString(), hops - 1); // every hop is checked again
+    return fetchText(new URL(to, url).toString(), hops - 1, accept); // every hop is checked again
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const reader = res.body?.getReader();

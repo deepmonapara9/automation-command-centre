@@ -11,6 +11,8 @@ import {
   draftProblem,
   nextRunAt,
   nextStep,
+  bestSentence,
+  pageDetail,
   parseFeed,
   plain,
   scoreItem,
@@ -398,5 +400,61 @@ describe("digest email", () => {
     expect(mail.html).toContain("&lt;script&gt;");
     expect(mail.html).not.toContain("javascript:");
     expect(mail.subject).toBe("Research digest: 1 source worth reading");
+  });
+});
+
+describe("article page detail", () => {
+  it("prefers the page's own description", () => {
+    const html = `<html><head><meta property="og:title" content="X"><meta property="og:description" content="Helium is a new on-device model that runs fast on phones. It ships next month."></head></html>`;
+    expect(pageDetail(html)).toBe(
+      "Helium is a new on-device model that runs fast on phones. It ships next month.",
+    );
+  });
+  it("falls back to the first long paragraph and skips boilerplate", () => {
+    const html = `<p>Subscribe to our newsletter for more updates every single week of the year.</p><p>The team rewrote the scheduler so retries no longer repeat work that already finished successfully.</p>`;
+    expect(pageDetail(html)).toContain("rewrote the scheduler");
+  });
+  it("strips markup and scripts' text never becomes the detail", () => {
+    const html = `<meta name="description" content="A &lt;b&gt;fast&lt;/b&gt; &amp; small library for typed tools in agents, with retries built in.">`;
+    expect(pageDetail(html)).toBe(
+      "A fast & small library for typed tools in agents, with retries built in.",
+    );
+    expect(pageDetail("<html></html>")).toBe("");
+  });
+  it("a post uses the page detail when the feed summary is thin", () => {
+    const [s] = assess([item({ summary: "" })], ["AI"], NOW);
+    const withDetail = {
+      ...s!,
+      detail: "It adds typed tools and a safer retry model. More follows.",
+    };
+    expect(bestSentence(withDetail)).toBe("It adds typed tools and a safer retry model.");
+    expect(templateDraft([withDetail])).toContain("It adds typed tools and a safer retry model.");
+    expect(templateDraft([s!])).toBe(
+      "Worth reading: “A new AI agent framework ships” (example.com)",
+    );
+  });
+});
+
+describe("the main draft prefers a source that has something to say", () => {
+  it("leads with the story that has a real sentence, not the bare first one", () => {
+    const [bare, rich] = assess(
+      [
+        item({
+          title: "Ask HN: What is the point of AI licences?",
+          link: "https://a.example.com/1",
+          summary: "",
+        }),
+        item({ title: "Gemini Helium launches for AI work", link: "https://b.example.org/2", summary: "" }),
+      ],
+      ["AI"],
+      NOW,
+    );
+    const withDetail = {
+      ...rich!,
+      detail: "Google introduces a model for high-volume work with lower latency and cost.",
+    };
+    const text = templateDraft([bare!, withDetail]);
+    expect(text).toContain("Gemini Helium launches for AI work");
+    expect(text).toContain("lower latency and cost");
   });
 });
