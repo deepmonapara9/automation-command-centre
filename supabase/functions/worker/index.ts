@@ -17,6 +17,8 @@ import {
   type PlanStep,
   type Scored,
 } from "./engine.ts";
+import { publishApproved, type Stored } from "../_shared/publish.ts";
+import { X_API } from "../_shared/xapi.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -328,11 +330,12 @@ async function runStep(
     case "x.publish": {
       const { data: d } = await db
         .from("content_drafts")
-        .select("id, status")
+        .select("id")
         .eq("run_id", run.id)
         .order("created_at", { ascending: false })
         .limit(1)
         .single();
+      const draftId = d!.id as string;
       await db.rpc("engine_record_step", {
         p_run: run.id,
         p_key: step.key,
@@ -345,28 +348,99 @@ async function runStep(
         p_error: null,
         p_message: null,
       });
-      // Only one worker can move an approved draft to PUBLISHING, so a post can never go out twice.
-      const { data: claimed } = await db.rpc("engine_begin_publish", { p_draft: d!.id });
-      if (claimed !== true) return { kind: "published-blocked" };
-      const { data: x } = await db
-        .from("integrations")
-        .select("status")
-        .eq("user_id", run.user_id)
-        .eq("provider", "x")
+      // Post exactly what the person approved, read again from the approval record.
+      const { data: ap } = await db
+        .from("approvals")
+        .select("approved_action")
+        .eq("run_id", run.id)
+        .eq("status", "APPROVED")
+        .order("reviewed_at", { ascending: false })
+        .limit(1)
         .maybeSingle();
-      const code = x?.status === "CONNECTED" ? "X_PUBLISHING_UNAVAILABLE" : "X_NOT_CONNECTED";
-      const message =
-        x?.status === "CONNECTED"
-          ? "Publishing to X is not built yet, so nothing was posted. Your approved draft is kept."
-          : "X is not connected, so nothing was posted. Your approved draft is kept. Connect X, then retry.";
-      await db.rpc("engine_publish_failed", {
-        p_run: run.id,
-        p_draft: d!.id,
-        p_code: code,
-        p_message: message,
-        p_attempt: attempt,
-      });
-      return { kind: "published-blocked" };
+      const text = (ap?.approved_action as { text?: string } | null)?.text ?? "";
+      if (!text || draftProblem(text)) {
+        await db.rpc("engine_publish_failed", {
+          p_run: run.id,
+          p_draft: draftId,
+          p_code: "NO_APPROVED_TEXT",
+          p_message: "There is no valid approved text to post.",
+          p_attempt: attempt,
+        });
+        return { kind: "published-blocked" };
+      }
+      const apiBase = Deno.env.get("X_API_BASE") ?? X_API;
+      await publishApproved(
+        {
+          f: fetch,
+          apiBase,
+          now: () => Date.now(),
+          cfg: {
+            clientId: Deno.env.get("X_CLIENT_ID") ?? "",
+            clientSecret: Deno.env.get("X_CLIENT_SECRET") ?? "",
+            redirectUri: "",
+            apiBase,
+          },
+          claim: async () =>
+            (await db.rpc("engine_begin_publish", { p_draft: draftId })).data === true,
+          draftStatus: async () =>
+            (await db.from("content_drafts").select("status").eq("id", draftId).single()).data
+              ?.status ?? "",
+          integrationStatus: async () =>
+            (
+              await db
+                .from("integrations")
+                .select("status")
+                .eq("user_id", run.user_id)
+                .eq("provider", "x")
+                .maybeSingle()
+            ).data?.status ?? null,
+          getTokens: async () =>
+            ((await db.rpc("engine_get_x_tokens", { p_user: run.user_id }))
+              .data as Stored | null) ?? null,
+          saveTokens: async (t) => {
+            const { data: i } = await db
+              .from("integrations")
+              .select("account_label, scopes")
+              .eq("user_id", run.user_id)
+              .eq("provider", "x")
+              .maybeSingle();
+            await db.rpc("engine_store_x_tokens", {
+              p_user: run.user_id,
+              p_tokens: t,
+              p_label: i?.account_label ?? `@${t.username}`,
+              p_scopes: i?.scopes ?? [],
+            });
+          },
+          markXError: async (m) =>
+            void (await db.rpc("engine_x_error", { p_user: run.user_id, p_message: m })),
+          fail: async (code, message) =>
+            void (await db.rpc("engine_publish_failed", {
+              p_run: run.id,
+              p_draft: draftId,
+              p_code: code,
+              p_message: message,
+              p_attempt: attempt,
+            })),
+          unknown: async (message) =>
+            void (await db.rpc("engine_publish_unknown", {
+              p_run: run.id,
+              p_draft: draftId,
+              p_message: message,
+              p_attempt: attempt,
+            })),
+          succeeded: async (postId, url, cost) =>
+            void (await db.rpc("engine_publish_succeeded", {
+              p_run: run.id,
+              p_draft: draftId,
+              p_post_id: postId,
+              p_url: url,
+              p_attempt: attempt,
+              p_cost: cost,
+            })),
+        },
+        text,
+      );
+      return { kind: "published-blocked" }; // every outcome is recorded with the run
     }
 
     default:

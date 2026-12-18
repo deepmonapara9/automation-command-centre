@@ -224,19 +224,32 @@ export const INTEGRATION_CATALOG: { provider: string; name: string; reason: stri
   { provider: "slack", name: "Slack", reason: "Planned for a later release." },
 ];
 
-export function mapIntegrations(rows: IntegrationRow[]): Integration[] {
+const SCOPE_MEANING: Record<string, string> = {
+  "tweet.read": "Read your own posts, to avoid repeats and to check whether a post went out",
+  "tweet.write": "Publish a post, only after you approve it",
+  "users.read": "Show the connected account name",
+  "offline.access": "Stay connected without signing in again",
+};
+
+/** xConfigured: whether the server has an X app set up, which is what makes X connectable. */
+export function mapIntegrations(rows: IntegrationRow[], xConfigured = false): Integration[] {
   return INTEGRATION_CATALOG.map((c) => {
     const row = rows.find((r) => r.provider === c.provider);
+    const available = c.provider === "x" && xConfigured;
     return {
       provider: c.provider,
       name: c.name,
       status: row?.status ?? "DISCONNECTED",
       accountLabel: row?.account_label ?? null,
-      scopes: (row?.scopes ?? []).map((scope) => ({ scope, allows: "" })),
+      scopes: (row?.scopes ?? []).map((scope) => ({ scope, allows: SCOPE_MEANING[scope] ?? "" })),
       lastError: row?.last_error ?? null,
       connectedAt: row?.connected_at ?? null,
-      available: false,
-      unavailableReason: c.reason,
+      available,
+      unavailableReason: available
+        ? undefined
+        : c.provider === "x"
+          ? "X is not set up on the server yet. It needs an X developer app."
+          : c.reason,
       demo: false,
     };
   });

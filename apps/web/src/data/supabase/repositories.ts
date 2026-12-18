@@ -429,21 +429,70 @@ const approvalsRepo: Repositories["approvals"] = {
   reject: (id, reason) => decide(id, { p_decision: "reject", p_note: reason }),
 };
 
+const X_FUNCTION = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/functions/v1/x-oauth`;
+
+/** Whether the server has an X app set up. Only yes or no: no secret is ever returned. */
+async function xConfigured(): Promise<boolean> {
+  try {
+    const res = await fetch(`${X_FUNCTION}?health`);
+    return res.ok && ((await res.json()) as { configured?: boolean }).configured === true;
+  } catch {
+    return false;
+  }
+}
+
+async function callX(
+  action: "start" | "disconnect",
+): Promise<{ ok: true; url?: string } | { ok: false; message: string }> {
+  const { data } = await sb().auth.getSession();
+  if (!data.session) return { ok: false, message: "Your session has ended. Sign in again." };
+  try {
+    const res = await fetch(X_FUNCTION, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${data.session.access_token}`,
+      },
+      body: JSON.stringify({ action }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+    return res.ok
+      ? { ok: true, url: body.url }
+      : { ok: false, message: body.error ?? "Something went wrong. Try again." };
+  } catch {
+    return { ok: false, message: "Could not reach the server. Try again." };
+  }
+}
+
 const integrationsRepo: Repositories["integrations"] = {
   async list() {
-    const rows = check(
-      await sb()
+    const [rows, configured] = await Promise.all([
+      sb()
         .from("integrations")
         .select("provider, status, account_label, scopes, last_error, connected_at"),
-    ) as IntegrationRow[];
-    return mapIntegrations(rows);
+      xConfigured(),
+    ]);
+    return mapIntegrations(check(rows) as IntegrationRow[], configured);
   },
+
   async connect(provider) {
-    const hit = mapIntegrations([]).find((i) => i.provider === provider);
-    return fail("unavailable", hit?.unavailableReason ?? "That integration is not available yet.");
+    const hit = (await integrationsRepo.list()).find((i) => i.provider === provider);
+    if (!hit) return fail("not_found", "Unknown integration.");
+    if (!hit.available)
+      return fail("unavailable", hit.unavailableReason ?? "That integration is not available yet.");
+    const started = await callX("start");
+    if (!started.ok) return fail("failed", started.message);
+    // Off to X to sign in and approve. X sends the person back to the Integrations page.
+    if (started.url && typeof window !== "undefined") window.location.assign(started.url);
+    return ok(hit);
   },
-  async disconnect() {
-    return fail("unavailable", "Nothing is connected.");
+
+  async disconnect(provider) {
+    if (provider !== "x") return fail("unavailable", "Nothing is connected.");
+    const res = await callX("disconnect");
+    if (!res.ok) return fail("failed", res.message);
+    const hit = (await integrationsRepo.list()).find((i) => i.provider === provider)!;
+    return done(ok(hit));
   },
 };
 
@@ -516,7 +565,7 @@ export const supabaseRepositories: Repositories = {
     runNow: true,
     retry: true,
     explainFailures: false,
-    connectIntegrations: false,
+    connectIntegrations: true,
     unavailableNote: NOT_LIVE,
   },
   automations: automationsRepo,

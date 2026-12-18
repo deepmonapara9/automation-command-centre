@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { Integration } from "@acc/contracts";
 import { Async, Button, Card, DemoBadge, Modal, PageHeader, StatusBadge } from "@/components/ui";
 import { useToast } from "@/components/toast";
@@ -12,7 +13,29 @@ export function IntegrationsScreen() {
   const q = useQuery((r) => r.integrations.list(), []);
   const autos = useQuery((r) => r.automations.list(), []);
   const toast = useToast();
+  const router = useRouter();
+  const params = useSearchParams();
   const [confirm, setConfirm] = useState<Integration | null>(null);
+
+  // X sends the person back here with ?x=<result>. Say what happened, then tidy the address.
+  const result = params.get("x");
+  useEffect(() => {
+    if (!result) return;
+    const messages: Record<string, [boolean, string]> = {
+      connected: [true, "X connected."],
+      denied: [false, "You declined, so X was not connected."],
+      expired: [
+        false,
+        "That sign-in took too long or was already used. Press Connect to try again.",
+      ],
+      failed: [false, "X could not be connected. Try again."],
+    };
+    const [good, text] = messages[result] ?? [false, "X could not be connected. Try again."];
+    if (good) toast.success(text);
+    else toast.error(text);
+    router.replace("/integrations", { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
 
   // Which automations use X: any whose template publishes to X.
   const affected = (provider: string) =>
@@ -24,7 +47,9 @@ export function IntegrationsScreen() {
 
   async function connect(i: Integration) {
     const r = await repos.integrations.connect(i.provider);
-    r.ok ? toast.success(`${i.name} connected${i.demo ? " (demo)" : ""}.`) : toast.error(r.message);
+    // With real data a successful Connect leaves for X, and the result arrives on return.
+    if (!r.ok) toast.error(r.message);
+    else if (i.demo) toast.success(`${i.name} connected (demo).`);
   }
 
   return (

@@ -31,6 +31,10 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 - Run engine: `supabase/functions/worker` (an Edge Function) plus migrations `..._release2_run_engine.sql` and `..._step_event_wording.sql`. pg_cron wakes it every minute. Scheduled runs are idempotent per scheduled time, only one run of an automation is active at a time (a second is recorded as cancelled with the reason), missed runs are not replayed, schedules keep their local time through daylight saving. Steps: RSS research (public addresses only), source assessment (relevance, recency, reliability), drafting, validation with up to two redrafts, approval, publish. Run now and retry work. The worker proves each call with a secret kept in the vault.
 - Not built: publishing to X (the run fails with `X_NOT_CONNECTED`, keeps the approved draft, and is retryable), AI drafting has not been run (needs `ANTHROPIC_API_KEY`), failure explanations, the Claude Code agent runner (needs somewhere to run).
 
+- X connection (built, not yet connected to a real account): the `x-oauth` Edge Function (start, X's callback, disconnect; PKCE; the fewest scopes), tokens in the vault only (`..._x_connection.sql`), and a Connect/Disconnect button on the Integrations page. Publishing is the shared, tested protocol in `supabase/functions/_shared/publish.ts`: claim the draft once, post exactly the approved text, classify X's answer as posted, rejected (safe to retry) or unknown (look at the account's recent posts; if the post is not found, stop and ask a person, never retry). Refreshes tokens that are about to expire.
+- **The publishing worker is in the repository but not yet deployed.** The deployed worker still fails at publish with "X is not connected". Deploy it, and set `X_CLIENT_ID` and `X_CLIENT_SECRET` as Edge Function secrets, then connect a test account and publish once, before relying on any of this.
+- Resolving an "unknown" outcome (confirm it posted, or confirm it did not) has no screen yet.
+
 ### How it was verified
 
 - 19 database checks run as two impersonated users inside a transaction that always rolled back (isolation across 7 tables, no forged events, one decision per approval, expiry, stale revisions, server-side validation, gapless events, immutable events, pause/resume/archive).
@@ -42,7 +46,7 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 
 ## Next, in order
 
-1. X connection (OAuth) and real publishing, once an X developer app and test account exist. Until then approved posts fail at the publish step.
+1. Deploy the publishing worker, set the two X secrets, connect a test account and publish once for real. Needs sign-in switched on, because Connect needs a signed-in user.
 2. Set `ANTHROPIC_API_KEY` as an Edge Function secret to switch drafting from the template to Claude, then run it once and check the output.
 3. Switch sign-in on in production (set the two Supabase variables on Vercel, after the Supabase URL settings and an email sender are in place).
 4. Release 2 acceptance tests from the PRD (publish-once under a worker stop, two simultaneous decisions).
