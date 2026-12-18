@@ -19,6 +19,14 @@ pnpm dev
 
 Then open <http://localhost:3000>.
 
+## Sign-in (release 2)
+
+Sign-in is **off by default**, so the public demo is unchanged. To turn it on, copy `apps/web/.env.example` to `apps/web/.env.local` and set the Supabase URL and publishable key. Signed-out visitors are then sent to `/login` and get an email magic link.
+
+In the Supabase dashboard (Authentication, URL Configuration) set the Site URL to your deployed address and add `<your address>/auth/callback` to the redirect URLs, or the emailed link will not return to the app. Supabase's built-in email sender is heavily rate limited, so use your own SMTP provider before real users sign in.
+
+While the screens still read the release 1 mock repositories, a signed-in user sees the same labelled demo data. Real per-user data is the next step.
+
 ## Checks
 
 ```bash
@@ -29,6 +37,8 @@ pnpm build       # production build
 pnpm check       # all four, via Turborepo
 pnpm e2e         # browser tests (Playwright), after a build
 ```
+
+`pnpm e2e:auth` builds with sign-in on (dummy Supabase settings, email endpoint mocked) and tests the sign-in flow.
 
 `pnpm e2e` drives the production build on desktop and phone viewports and walks through the release 1 definition of done. Install the browser once with `pnpm --filter @acc/web exec playwright install chromium`.
 

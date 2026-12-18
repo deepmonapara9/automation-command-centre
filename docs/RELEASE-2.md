@@ -4,13 +4,13 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
 
 ## Decisions (18 Dec 2026)
 
-| Open decision in the PRD | Chosen |
-| --- | --- |
-| Sign-in method | Email magic link, through Supabase Auth |
-| Where it runs | Supabase Postgres, web on Vercel. API starts as Next.js route handlers; a separate NestJS API stays possible later. AWS is deferred |
-| First research source | RSS feeds |
-| X account | None yet. Publishing stays behind a clearly labelled stub until a test account and X developer app exist |
-| AI step | Claude Code agent runs each task, behind the provider abstraction, with output validated by code. See the open concern below |
+| Open decision in the PRD | Chosen                                                                                                                              |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in method           | Email magic link, through Supabase Auth                                                                                             |
+| Where it runs            | Supabase Postgres, web on Vercel. API starts as Next.js route handlers; a separate NestJS API stays possible later. AWS is deferred |
+| First research source    | RSS feeds                                                                                                                           |
+| X account                | None yet. Publishing stays behind a clearly labelled stub until a test account and X developer app exist                            |
+| AI step                  | Claude Code agent runs each task, behind the provider abstraction, with output validated by code. See the open concern below        |
 
 ## Done so far
 
@@ -24,9 +24,11 @@ Plan and decisions. Source of truth for scope is the PRD: <https://claude.ai/art
   - a unique `publish_key` on drafts, for the publish-once rule.
 - Supabase's security advisor reports no issues.
 
+- Email magic-link sign-in with Supabase Auth: `/login`, `/auth/callback`, `/auth/signout`, a `proxy.ts` that refreshes the session and redirects signed-out visitors, and a sign-out button in the header. It switches on only when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set, so the public demo is unchanged. Not yet switched on in the deployed site: it would gate the demo while the screens still show mock data.
+
 ## Next, in order
 
-1. Sign-in with magic link; protect every route; per-user data through the repositories (`Repositories` API implementation replacing the mocks).
+1. Real repositories: an implementation of `Repositories` on Supabase, per user, replacing the mocks once signed in. Then switch sign-in on in production.
 2. Automations, versions, templates, runs and events written to the database.
 3. Run engine: schedule, manual run, step handlers, approval wait, publish-once.
 4. RSS research, source assessment and drafting through the provider abstraction.

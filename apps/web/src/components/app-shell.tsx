@@ -74,7 +74,7 @@ function Brand() {
   );
 }
 
-function Inner({ children }: { children: ReactNode }) {
+function Inner({ children, userEmail }: { children: ReactNode; userEmail: string | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -189,6 +189,19 @@ function Inner({ children }: { children: ReactNode }) {
               Ctrl K
             </kbd>
           </Button>
+          {userEmail && (
+            <form action="/auth/signout" method="post" className="flex items-center gap-2">
+              <span
+                className="hidden max-w-40 truncate text-xs text-muted lg:inline"
+                title={userEmail}
+              >
+                {userEmail}
+              </span>
+              <Button type="submit" size="sm">
+                Sign out
+              </Button>
+            </form>
+          )}
         </header>
 
         <main id="main" className="min-w-0 flex-1 px-3 py-5 md:px-6" tabIndex={-1}>
@@ -216,11 +229,20 @@ function Inner({ children }: { children: ReactNode }) {
   );
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  userEmail = null,
+}: {
+  children: ReactNode;
+  userEmail?: string | null;
+}) {
+  const pathname = usePathname();
+  // The sign-in page stands alone, without the sidebar.
+  if (pathname === "/login") return <ToastProvider>{children}</ToastProvider>;
   return (
     <ToastProvider>
       <Suspense fallback={null}>
-        <Inner>{children}</Inner>
+        <Inner userEmail={userEmail}>{children}</Inner>
       </Suspense>
     </ToastProvider>
   );
