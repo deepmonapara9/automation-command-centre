@@ -156,6 +156,8 @@ export const ContentDraft = z.object({
   sources: z.array(SourceRef),
   containsLink: z.boolean(),
   postUrl: z.string().nullable(),
+  /** Other posts the drafter offered, from the same sources. A person can switch to one. */
+  alternatives: z.array(z.object({ label: z.string(), text: z.string() })).optional(),
 });
 export type ContentDraft = z.infer<typeof ContentDraft>;
 
@@ -207,6 +209,8 @@ export const UserSettings = z.object({
   defaultApprovalExpiryHours: z.number().int().min(1).max(168),
   /** Most to spend in a calendar month, in US dollars. null means no limit. */
   monthlyLimitUsd: z.number().min(0).max(100000).nullable(),
+  /** Email finished digest runs to the account address. */
+  emailDigests: z.boolean(),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

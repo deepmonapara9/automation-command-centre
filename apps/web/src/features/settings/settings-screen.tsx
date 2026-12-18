@@ -120,6 +120,22 @@ function Form({ initial }: { initial: UserSettings }) {
               </span>
             </span>
           </label>
+          <label className="flex min-h-10 items-start gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              checked={s.emailDigests}
+              onChange={(e) => setS({ ...s, emailDigests: e.target.checked })}
+              className="mt-1 size-4 accent-accent"
+            />
+            <span>
+              Email me digests
+              <span className="block text-xs text-subtle">
+                {isDemo
+                  ? "Real accounts only: a finished Weekly Research Digest is emailed to your address."
+                  : "A finished Weekly Research Digest is emailed to your address. The run shows whether the email went out."}
+              </span>
+            </span>
+          </label>
           <div className="flex justify-end">
             <Button type="submit" variant="primary" disabled={!dirty}>
               Save changes

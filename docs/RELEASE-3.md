@@ -17,3 +17,13 @@
 ## Export
 - Executions (CSV, JSON), Activity (CSV, JSON), Analytics (per automation CSV, runs per day CSV, JSON). Built in the browser from what the screen shows, filters included.
 - CSV cells that start with `=`, `+`, `-` or `@` get a leading apostrophe so web text cannot run as a spreadsheet formula.
+
+## Digest email
+- Settings, "Email me digests" (`profiles.email_digests`, off by default). When on, a finished Weekly Research Digest is emailed to the account address.
+- The worker records an `email` step on the run: Completed ("Digest emailed to you"), Skipped (no `RESEND_API_KEY`), or Failed with the provider's short reason. An email problem never fails the run.
+- Sending uses Resend (`supabase/functions/_shared/email.ts`). Secrets, set in Supabase, Edge Functions, Secrets: `RESEND_API_KEY` (required) and `EMAIL_FROM` (optional; default `Other <onboarding@resend.dev>`). On Resend's free sandbox sender, mail can only go to the Resend account owner's own address.
+- Idempotency key `digest-<run id>` stops a repeat from sending twice.
+
+## Draft options
+- For the daily X automation, the template drafter now offers up to three different posts from the same sources (one story, a short roundup, a second story). They are saved with the approval and shown under "Other options from the same sources" with a "Use this one" button that puts the text in the editor. They pass the same length, phrase and no-link checks as a draft.
+- Without an AI model the options only rearrange what the feeds say, so quality depends on the feeds' summaries. Claude API drafting (`ANTHROPIC_API_KEY`) writes real prose and is the proper fix.

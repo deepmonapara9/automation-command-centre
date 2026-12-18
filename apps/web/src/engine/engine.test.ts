@@ -15,7 +15,9 @@ import {
   plain,
   scoreItem,
   similarity,
+  digestEmail,
   templateDraft,
+  templateOptions,
   tooSimilar,
   xLength,
   type FeedItem,
@@ -318,5 +320,83 @@ describe("nextStep: resuming a run", () => {
   it("is done when every step is finished or skipped", () => {
     const rows = plan.map((p, i) => row(p.key, 1, i % 2 ? "SKIPPED" : "COMPLETED"));
     expect(nextStep(plan, rows).kind).toBe("done");
+  });
+});
+
+describe("draft options", () => {
+  const sources = () =>
+    assess(
+      [
+        item({ title: "A new AI agent framework ships", link: "https://a.example.com/1" }),
+        item({
+          title: "Typed tools land in the SDK",
+          link: "https://b.example.org/2",
+          summary: "It adds typed tools and a safer retry model. More follows.",
+        }),
+        item({ title: "Evaluating AI agents in production", link: "https://c.example.net/3" }),
+      ],
+      ["AI"],
+      NOW,
+    );
+
+  it("offers several different posts, all valid and linkless, built only from the sources", () => {
+    const opts = templateOptions(sources());
+    expect(opts.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(opts.map((o) => o.text)).size).toBe(opts.length);
+    for (const o of opts) {
+      expect(draftProblem(o.text)).toBeNull();
+      expect(o.text).not.toMatch(/https?:/);
+      expect(o.label.length).toBeGreaterThan(0);
+    }
+    const roundup = opts.find((o) => o.text.startsWith("Worth reading right now:"));
+    expect(
+      roundup?.text.split("\n").filter((l) => l.startsWith("•")).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps a roundup under the limit even with long titles", () => {
+    const long = "An extraordinarily long headline about AI ".repeat(4).trim();
+    const opts = templateOptions(
+      assess(
+        [
+          item({ title: long, link: "https://a.example.com/1" }),
+          item({ title: long + " two", link: "https://b.example.com/2" }),
+          item({ title: long + " three", link: "https://c.example.com/3" }),
+        ],
+        ["AI"],
+        NOW,
+      ),
+    );
+    for (const o of opts) expect(draftProblem(o.text)).toBeNull();
+  });
+
+  it("with one source still offers more than a single shape, and with none offers nothing", () => {
+    const [one] = assess([item({})], ["AI"], NOW);
+    expect(templateOptions([one!]).length).toBeGreaterThanOrEqual(2);
+    expect(templateOptions([])).toEqual([]);
+  });
+});
+
+describe("digest email", () => {
+  it("writes a subject, text and HTML from the chosen sources", () => {
+    const chosen = assess(
+      [item({}), item({ title: "Second AI story", link: "https://x.example.org/2" })],
+      ["AI"],
+      NOW,
+    );
+    const mail = digestEmail(chosen, NOW);
+    expect(mail.subject).toBe("Research digest: 2 sources worth reading");
+    expect(mail.text).toContain("A new AI agent framework ships");
+    expect(mail.text).toContain("https://example.com/a");
+    expect(mail.html).toContain('href="https://example.com/a"');
+  });
+
+  it("escapes web text and never makes a link from a non-http address", () => {
+    const [s] = assess([item({ title: "<script>alert(1)</script> AI & more" })], ["AI"], NOW);
+    const mail = digestEmail([{ ...s!, link: "javascript:alert(1)" }], NOW);
+    expect(mail.html).not.toContain("<script>");
+    expect(mail.html).toContain("&lt;script&gt;");
+    expect(mail.html).not.toContain("javascript:");
+    expect(mail.subject).toBe("Research digest: 1 source worth reading");
   });
 });

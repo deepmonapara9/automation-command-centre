@@ -664,6 +664,16 @@ const drafts: ContentDraft[] = [
     ],
     containsLink: false,
     postUrl: null,
+    alternatives: [
+      {
+        label: "Short roundup of the top stories",
+        text: "Worth reading right now:\n• Designing reliable agent workflows (example.com)\n• Idempotency keys in practice (example.com)\n• Human-in-the-loop patterns (example.com)",
+      },
+      {
+        label: "The same story, spaced out",
+        text: "Designing reliable agent workflows\n\nSource: example.com",
+      },
+    ],
   },
   {
     id: "draft-2",
@@ -896,6 +906,7 @@ const settings: UserSettings = {
   requireApprovalForPublishing: true,
   defaultApprovalExpiryHours: 24,
   monthlyLimitUsd: null,
+  emailDigests: false,
 };
 
 // Events derived from runs, for a coherent timeline.

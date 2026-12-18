@@ -337,3 +337,21 @@ test("analytics export offers per-automation and daily files", async ({ page }) 
   await expect(page.getByRole("menuitem", { name: "Per automation (CSV)" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Runs per day (CSV)" })).toBeVisible();
 });
+
+test("a draft offers other options and one can be put in the editor", async ({ page }) => {
+  await page.goto("/approvals?id=appr-1");
+  await expect(page.getByText("Other options from the same sources")).toBeVisible();
+  await page.getByRole("button", { name: "Use this one" }).first().click();
+  await expect(page.getByRole("button", { name: "In the editor" })).toBeVisible();
+  await expect(page.getByLabel("Draft post")).toHaveValue(/Worth reading right now:/);
+  await expect(page.getByText("Edited from the original draft.")).toBeVisible();
+});
+
+test("the digest email setting is saved", async ({ page }) => {
+  await page.goto("/settings");
+  await page.getByLabel(/Email me digests/).check();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel(/Email me digests/)).toBeChecked();
+});

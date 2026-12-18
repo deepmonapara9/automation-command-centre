@@ -274,6 +274,103 @@ export function templateDraft(sources: Scored[], n = 0): string {
   return text.length > 270 ? `${text.slice(0, 267)}…` : text;
 }
 
+export type DraftOption = { label: string; text: string };
+
+/** Cuts at a word boundary and adds an ellipsis. */
+function shorten(t: string, max: number): string {
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return (space > max * 0.5 ? cut.slice(0, space) : cut).replace(/[\s,;:–-]+$/, "") + "…";
+}
+
+/**
+ * Up to three different posts built only from the chosen sources, so a person can pick the one that
+ * reads best instead of getting a single fixed shape. Every option passes the same checks as a draft.
+ */
+export function templateOptions(sources: Scored[]): DraftOption[] {
+  const out: DraftOption[] = [];
+  const add = (label: string, raw: string) => {
+    const text = raw.trim();
+    if (!text || draftProblem(text) || out.some((o) => similarity(o.text, text) > 0.8)) return;
+    out.push({ label, text });
+  };
+  const [first, second] = sources;
+  if (!first) return out;
+
+  add("One story with its key point", templateDraft(sources, 0));
+
+  if (sources.length >= 2) {
+    const top = sources.slice(0, 3);
+    const build = (n: number, titleMax: number) =>
+      `Worth reading right now:\n${top
+        .slice(0, n)
+        .map((s) => `• ${shorten(s.title, titleMax)} (${hostOf(s.link)})`)
+        .join("\n")}`;
+    let text = build(top.length, 80);
+    if (text.length > 270) text = build(top.length, 55);
+    if (text.length > 270 && top.length > 2) text = build(2, 70);
+    if (text.length > 270) text = build(2, 45);
+    add("Short roundup of the top stories", text);
+  }
+
+  const s = second ?? first;
+  const sentence = firstSentence(s.summary, s.title);
+  const body = sentence
+    ? `${shorten(s.title, 110)}\n\n${sentence}\n\nSource: ${hostOf(s.link)}`
+    : `Worth a look: ${shorten(s.title, 150)}\n\nSource: ${hostOf(s.link)}`;
+  add(second ? "A second story, spaced out" : "The same story, spaced out", body);
+  return out;
+}
+
+const esc = (t: string) =>
+  t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** The weekly digest as an email: subject, plain text and HTML. Web text is escaped, links must be http(s). */
+export function digestEmail(
+  chosen: Scored[],
+  when: Date,
+): { subject: string; text: string; html: string } {
+  const n = chosen.length;
+  const day = when.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const subject = `Research digest: ${n} ${n === 1 ? "source" : "sources"} worth reading`;
+  const rows = chosen.map((c) => {
+    const when2 = c.date ? c.date.slice(0, 10) : "";
+    const meta = [hostOf(c.link), when2].filter(Boolean).join(" · ");
+    return { c, meta };
+  });
+  const text =
+    `Research digest, ${day}\n\n` +
+    rows
+      .map(({ c, meta }) => `${c.title}\n${meta}\n${c.summary ? c.summary + "\n" : ""}${c.link}`)
+      .join("\n\n") +
+    "\n\nSent because “Email me digests” is on in Settings.\n";
+  const html =
+    `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;color:#18181b">` +
+    `<h2 style="margin:0 0 4px">Research digest</h2><p style="margin:0 0 20px;color:#52525b">${esc(day)}</p>` +
+    rows
+      .map(({ c, meta }) => {
+        const href = /^https?:\/\//i.test(c.link) ? esc(c.link) : "";
+        const title = href
+          ? `<a href="${href}" style="color:#5a45c8;font-weight:600;text-decoration:none">${esc(c.title)}</a>`
+          : `<strong>${esc(c.title)}</strong>`;
+        return (
+          `<p style="margin:0 0 18px">${title}<br>` +
+          `<span style="color:#6b6b76;font-size:13px">${esc(meta)}</span>` +
+          (c.summary ? `<br><span>${esc(c.summary)}</span>` : "") +
+          `</p>`
+        );
+      })
+      .join("") +
+    `<p style="color:#6b6b76;font-size:12px">Sent because “Email me digests” is on in Settings.</p></div>`;
+  return { subject, text, html };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Schedules: the next time a simple cron fires, keeping local time through daylight saving.
 // ---------------------------------------------------------------------------------------------

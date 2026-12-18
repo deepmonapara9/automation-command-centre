@@ -11,7 +11,9 @@ import {
   nextRunAt,
   nextStep,
   parseFeed,
+  digestEmail,
   templateDraft,
+  templateOptions,
   tooSimilar,
   type FeedItem,
   type PlanStep,
@@ -19,6 +21,7 @@ import {
 } from "./engine.ts";
 import { publishApproved, type Stored } from "../_shared/publish.ts";
 import { X_API } from "../_shared/xapi.ts";
+import { sendEmail } from "../_shared/email.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -117,10 +120,17 @@ async function executeRun(run: Run) {
     const next = nextStep(plan, steps);
     if (next.kind === "wait") return;
     if (next.kind === "done") {
+      const mailed = await emailDigest(run, plan, steps);
       await db.rpc("engine_finish_run", {
         p_run: run.id,
         p_status: "COMPLETED",
-        p_summary: completionSummary(plan, steps),
+        p_summary:
+          completionSummary(plan, steps) +
+          (mailed === "sent"
+            ? " Emailed to you."
+            : mailed === "failed"
+              ? " The email was not sent."
+              : ""),
       });
       return;
     }
@@ -251,7 +261,9 @@ async function runStep(
       if (cfg.platform !== "x")
         return { kind: "ok", output: { text: digest(chosen, String(cfg.platform ?? "digest")) } };
       const d = await draft(run, chosen, 0, null);
-      return { kind: "ok", output: { text: d.text, provider: d.provider } };
+      // Other posts a person can switch to when reviewing. Only the template can offer these for free.
+      const alternatives = d.provider.startsWith("template") ? templateOptions(chosen) : [];
+      return { kind: "ok", output: { text: d.text, provider: d.provider, alternatives } };
     }
 
     case "content.validate": {
@@ -310,6 +322,15 @@ async function runStep(
         action: "Publish a post to X",
         targetAccount: x?.account_label ?? "X is not connected",
         provider: valid.provider,
+        alternatives: (
+          (
+            outputOf(plan.find((p) => p.type === "content.generate")?.key ?? "") as {
+              alternatives?: { label: string; text: string }[];
+            } | null
+          )?.alternatives ?? []
+        )
+          .filter((o) => o.text !== valid.text && !draftProblem(o.text))
+          .slice(0, 3),
         sources: chosen.map((c) => ({
           title: c.title,
           url: c.link,
@@ -630,6 +651,70 @@ function digest(chosen: Scored[], kind: string): string {
   if (!chosen.length) return "Nothing to report.";
   const lines = chosen.map((c) => `- ${c.title} (${c.link})`);
   return `${kind === "report" ? "Report" : "Digest"}: ${chosen.length} sources\n${lines.join("\n")}`;
+}
+
+/**
+ * A finished digest is emailed to the person when they turned on "Email me digests" in Settings. It is
+ * recorded as its own step so the run shows what happened. A problem with email never fails the run.
+ */
+async function emailDigest(
+  run: Run,
+  plan: PlanStep[],
+  steps: Step[],
+): Promise<"sent" | "failed" | "off"> {
+  const gen = plan.find((p) => p.type === "content.generate");
+  if (!gen || gen.config?.platform !== "digest") return "off";
+  if (steps.some((s) => s.step_key === "email" && s.status === "COMPLETED")) return "sent";
+  const { data: profile } = await db
+    .from("profiles")
+    .select("email, email_digests")
+    .eq("id", run.user_id)
+    .single();
+  if (!profile?.email_digests) return "off";
+  const step = (status: string, message: string, error: unknown = null, output: unknown = null) =>
+    db.rpc("engine_record_step", {
+      p_run: run.id,
+      p_key: "email",
+      p_name: "Email",
+      p_type: "email.send",
+      p_attempt: 1,
+      p_status: status,
+      p_input: null,
+      p_output: output,
+      p_error: error,
+      p_message: message,
+    });
+  const apiKey = Deno.env.get("RESEND_API_KEY");
+  if (!apiKey) {
+    await step("SKIPPED", "Email not sent: email delivery is not set up for this app");
+    return "failed";
+  }
+  const assessKey = plan.find((p) => p.type === "sources.assess")?.key ?? "";
+  const chosen =
+    (
+      steps.find((s) => s.step_key === assessKey && s.status === "COMPLETED")?.output as {
+        chosen?: Scored[];
+      } | null
+    )?.chosen ?? [];
+  if (!chosen.length) return "off";
+  await step("RUNNING", "Email started");
+  const mail = digestEmail(chosen, new Date());
+  const out = await sendEmail(fetch, {
+    apiKey,
+    from: Deno.env.get("EMAIL_FROM") ?? "Other <onboarding@resend.dev>",
+    to: profile.email as string,
+    ...mail,
+    idempotencyKey: `digest-${run.id}`,
+  });
+  if (out.ok) {
+    await step("COMPLETED", "Digest emailed to you", null, { sources: chosen.length });
+    return "sent";
+  }
+  await step("FAILED", `Email not sent: ${out.message}`, {
+    code: "EMAIL_FAILED",
+    message: out.message,
+  });
+  return "failed";
 }
 
 function completionSummary(plan: PlanStep[], steps: Step[]): string {

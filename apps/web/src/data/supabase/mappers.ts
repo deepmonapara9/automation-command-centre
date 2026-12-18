@@ -180,6 +180,20 @@ function sourcesOf(proposed: Json): SourceRef[] {
   );
 }
 
+function alternativesOf(proposed: Json): { label: string; text: string }[] {
+  const raw = proposed.alternatives;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (a): a is { label: string; text: string } =>
+        !!a &&
+        typeof a === "object" &&
+        typeof (a as { label?: unknown }).label === "string" &&
+        typeof (a as { text?: unknown }).text === "string",
+    )
+    .slice(0, 3);
+}
+
 export const mapApproval = (r: ApprovalRow): Approval => ({
   id: r.id,
   runId: r.run_id,
@@ -211,6 +225,7 @@ export const mapDraft = (r: DraftRow, proposed: Json = {}): ContentDraft => ({
   text: r.content,
   status: r.status,
   sources: sourcesOf(proposed),
+  alternatives: alternativesOf(proposed),
   containsLink: containsLink(r.content),
   postUrl: r.published_url,
 });

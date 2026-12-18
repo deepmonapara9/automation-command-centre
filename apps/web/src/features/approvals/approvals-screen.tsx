@@ -258,6 +258,30 @@ function Review({ detail }: { detail: ApprovalDetail }) {
             ]}
           />
 
+          {pending && (d.alternatives?.length ?? 0) > 0 && (
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-muted">
+                Other options from the same sources
+              </p>
+              <ul className="space-y-2">
+                {d.alternatives!.map((o) => (
+                  <li key={o.label} className="rounded-lg border border-line bg-surface p-3">
+                    <p className="text-xs font-medium text-muted">{o.label}</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-sm">{o.text}</p>
+                    <Button
+                      size="sm"
+                      className="mt-2"
+                      disabled={text === o.text}
+                      onClick={() => setText(o.text)}
+                    >
+                      {text === o.text ? "In the editor" : "Use this one"}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {pending ? (
             <Field
               label="Draft post"

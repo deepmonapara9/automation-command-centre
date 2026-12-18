@@ -142,7 +142,9 @@ async function currentSettings(): Promise<UserSettings> {
   const row = check(
     await sb()
       .from("profiles")
-      .select("name, email, timezone, default_approval_expiry_hours, monthly_limit_usd")
+      .select(
+        "name, email, timezone, default_approval_expiry_hours, monthly_limit_usd, email_digests",
+      )
       .eq("id", auth.user.id)
       .maybeSingle(),
   ) as {
@@ -151,6 +153,7 @@ async function currentSettings(): Promise<UserSettings> {
     timezone: string;
     default_approval_expiry_hours: number;
     monthly_limit_usd: number | string | null;
+    email_digests: boolean;
   } | null;
   if (!row) throw new Error("Could not load your profile. Try again.");
   return {
@@ -160,6 +163,7 @@ async function currentSettings(): Promise<UserSettings> {
     requireApprovalForPublishing: true,
     defaultApprovalExpiryHours: row.default_approval_expiry_hours,
     monthlyLimitUsd: row.monthly_limit_usd === null ? null : Number(row.monthly_limit_usd),
+    emailDigests: row.email_digests,
   };
 }
 
@@ -572,6 +576,7 @@ const settingsRepo: Repositories["settings"] = {
     if (patch.defaultApprovalExpiryHours !== undefined) {
       change.default_approval_expiry_hours = patch.defaultApprovalExpiryHours;
     }
+    if (patch.emailDigests !== undefined) change.email_digests = patch.emailDigests === true;
     if (patch.monthlyLimitUsd !== undefined) {
       const v = patch.monthlyLimitUsd;
       if (v !== null && !(v >= 0 && v <= 100000))
