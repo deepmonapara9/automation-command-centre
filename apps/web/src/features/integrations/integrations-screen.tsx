@@ -59,7 +59,7 @@ export function IntegrationsScreen() {
         description="Connect the accounts your automations use. Only the permissions each one needs are requested."
       />
       <Async query={q} rows={5}>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid items-start gap-4 md:grid-cols-2">
           {q.data?.map((i) => {
             const st = INTEGRATION_STATUS[i.status];
             return (
