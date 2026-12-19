@@ -49,3 +49,9 @@
 - Cost: tokens are priced from `_shared/claude.ts` and recorded in `usage_records`, so AI spend counts toward the monthly limit; the limit is checked before every call.
 - If Claude cannot help (key rejected, no credit, rate limit, a refusal, a cut-off or unusable reply, or posts that fail the checks), the run does not fail: it falls back to the template draft and the draft's provider says why, for example "template (Claude unavailable: key rejected)". The tokens of a call that was made are still counted.
 - Verified: unit tests for the request, reply parsing, cost and error handling; and on a throwaway account a real call reached Anthropic with a made-up key, was rejected, and the run fell back to the template. Not verified: a successful call, which needs a real key.
+
+## Write a post and the content calendar
+
+**Write a post** (`/compose`): write a post yourself. Pressing Post is the approval, so a confirmation ("Post this to X now?") comes first, then the post is saved already approved and goes through the same engine as a drafted one: the spending limit, the publish-once protection and the run record all apply. "Post later" holds it until a time up to 7 days ahead. Posts live under one hidden automation, "Posts I write" (`tpl-compose`), which is not shown in the automations list; its runs appear in Executions. Database: `compose_post(text, publish_at, key)`, safe to repeat with the same key.
+
+**Calendar** (`/calendar`): one agenda grouped by day. Coming up: posts waiting for their time (Move, Cancel, Details), drafts waiting for your decision (Review, shown at their expiry), and automation runs about to start. Below: recently posted. Moving uses `reschedule_post(approval, time)`, allowed only while the post is approved and not yet sent; cancelling uses the normal run cancel. Nothing is sent to X when a post is moved or cancelled.

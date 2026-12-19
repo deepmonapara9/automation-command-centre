@@ -143,6 +143,16 @@ export interface ApprovalRepository {
   reject(id: string, reason?: string): Promise<Result<Approval, ApprovalDecisionError>>;
 }
 
+export interface PostRepository {
+  /**
+   * Publishes a post the person wrote. Pressing the button is the approval, so it is saved as
+   * approved. With publishAt (up to 7 days ahead) it is held until then.
+   */
+  compose(input: { text: string; publishAt?: string }): Promise<Result<{ runId: string }>>;
+  /** Moves a post that is approved and still waiting. Cancel it with runs.cancel. */
+  reschedule(approvalId: string, publishAt: string): Promise<Result<true>>;
+}
+
 export interface IntegrationRepository {
   list(): Promise<Integration[]>;
   connect(provider: string): Promise<Result<Integration>>;
@@ -244,6 +254,7 @@ export interface Repositories {
   runs: RunRepository;
   events: EventRepository;
   approvals: ApprovalRepository;
+  posts: PostRepository;
   integrations: IntegrationRepository;
   analytics: AnalyticsRepository;
   settings: SettingsRepository;

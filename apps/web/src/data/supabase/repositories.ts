@@ -192,6 +192,9 @@ async function settleExpired(): Promise<void> {
   if (typeof data === "number" && data > 0) dataVersion.bump();
 }
 
+/** The hidden automation that holds the posts a person writes. */
+const COMPOSE_TEMPLATE = "tpl-compose";
+
 const automationsRepo: Repositories["automations"] = {
   async list(filter) {
     let q = sb().from("automations").select("*").order("updated_at", { ascending: false });
@@ -208,7 +211,9 @@ const automationsRepo: Repositories["automations"] = {
     ) as { id: string; automation_id: string }[];
     const last = new Map<string, string>();
     for (const r of runs) if (!last.has(r.automation_id)) last.set(r.automation_id, r.id);
-    return rows.map((r) => mapAutomation(r, last.get(r.id) ?? null));
+    return rows
+      .filter((r) => r.template_id !== COMPOSE_TEMPLATE)
+      .map((r) => mapAutomation(r, last.get(r.id) ?? null));
   },
 
   async get(id): Promise<AutomationDetail | null> {
@@ -484,6 +489,27 @@ const approvalsRepo: Repositories["approvals"] = {
     }),
 
   reject: (id, reason) => decide(id, { p_decision: "reject", p_note: reason }),
+};
+
+const postsRepo: Repositories["posts"] = {
+  async compose(input) {
+    const res = await sb().rpc("compose_post", {
+      p_text: input.text,
+      p_publish_at: input.publishAt ?? null,
+      p_key: crypto.randomUUID(),
+    });
+    if (res.error) return failFrom(res.error);
+    return done(ok({ runId: (res.data as { runId: string }).runId }));
+  },
+
+  async reschedule(approvalId, publishAt) {
+    const res = await sb().rpc("reschedule_post", {
+      p_approval: approvalId,
+      p_publish_at: publishAt,
+    });
+    if (res.error) return failFrom(res.error);
+    return done(ok(true as const));
+  },
 };
 
 const X_FUNCTION = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/functions/v1/x-oauth`;
@@ -810,6 +836,7 @@ export const supabaseRepositories: Repositories = {
   settings: settingsRepo,
   push: pushRepo,
   sources: sourcesRepo,
+  posts: postsRepo,
   chat: chatRepo,
   ai: aiRepo,
 };

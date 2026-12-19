@@ -114,7 +114,8 @@ const automations: Repositories["automations"] = {
     await delay();
     const q = filter?.query?.trim().toLowerCase();
     return S()
-      .automations.filter((a) => (filter?.status ? a.status === filter.status : true))
+      .automations.filter((a) => a.templateId !== COMPOSE_TEMPLATE)
+      .filter((a) => (filter?.status ? a.status === filter.status : true))
       .filter((a) => (q ? `${a.name} ${a.description}`.toLowerCase().includes(q) : true))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   },
@@ -521,6 +522,143 @@ function refuse(a: Approval): Result<never, ApprovalDecisionError> | null {
   return null;
 }
 
+const COMPOSE_TEMPLATE = "tpl-compose";
+
+const posts: Repositories["posts"] = {
+  async compose(input) {
+    const problems = validateDraft(input.text);
+    if (problems.length) return fail("invalid", problems[0]!.message);
+    const at = input.publishAt ? new Date(input.publishAt).getTime() : null;
+    if (at !== null && (at < now().getTime() - 60_000 || at > now().getTime() + 7 * D))
+      return fail("invalid", "Pick a time from now to 7 days ahead.");
+    const later = at !== null && at > now().getTime() + 60_000;
+    tick();
+    let a = S().automations.find((x) => x.templateId === COMPOSE_TEMPLATE);
+    if (!a) {
+      a = {
+        id: store.id("auto"),
+        name: "Posts I write",
+        description: "Posts you wrote yourself.",
+        status: "ACTIVE",
+        triggerType: "MANUAL",
+        schedule: null,
+        templateId: COMPOSE_TEMPLATE,
+        nextRunAt: null,
+        lastRunId: null,
+        activeVersion: 1,
+        demo: true,
+        createdAt: iso(),
+        updatedAt: iso(),
+      };
+      S().automations.push(a);
+    }
+    const text = input.text.trim();
+    const runId = store.id("run");
+    const run: Run = {
+      id: runId,
+      automationId: a.id,
+      automationName: a.name,
+      version: 1,
+      triggeredBy: "MANUAL",
+      status: later ? "RUNNING" : "COMPLETED",
+      startedAt: iso(),
+      completedAt: later ? null : iso(),
+      durationMs: later ? null : 0,
+      summary: later
+        ? `Written by you. Scheduled to post at ${formatDateTime(input.publishAt!)} (demo: nothing is really posted).`
+        : "Written by you. Posted (demo: nothing is really posted).",
+      error: null,
+      tokens: 0,
+      costUsd: later ? 0 : xPostCostUsd(text),
+      demo: true,
+      createdAt: iso(),
+    };
+    S().runs.push(run);
+    a.lastRunId = runId;
+    const draftId = store.id("draft");
+    const postUrl = "https://x.example/demo/status/0000000000000009";
+    S().drafts.push({
+      id: draftId,
+      runId,
+      automationId: a.id,
+      revision: 1,
+      originalText: text,
+      text,
+      status: later ? "APPROVED" : "PUBLISHED",
+      containsLink: /https?:\/\/\S+/.test(text),
+      postUrl: later ? null : postUrl,
+      sources: [],
+    });
+    const approvalId = store.id("appr");
+    S().approvals.push({
+      id: approvalId,
+      runId,
+      automationId: a.id,
+      automationName: a.name,
+      draftId,
+      stepKey: "approve",
+      status: "APPROVED",
+      action: "Publish a post to X",
+      targetAccount: "@demo_account",
+      expiresAt: new Date(now().getTime() + 7 * D).toISOString(),
+      reviewedAt: iso(),
+      note: null,
+      approvedText: text,
+      draftedBy: "written by you",
+      publishAfter: later ? input.publishAt! : null,
+      createdAt: iso(),
+      demo: true,
+    });
+    for (const [key, type] of [
+      ["approve", "approval.request"],
+      ["publish", "x.publish"],
+    ] as const) {
+      const done = key === "approve" || !later;
+      S().steps.push({
+        id: store.id("step"),
+        runId,
+        stepKey: key,
+        attempt: 1,
+        name: key === "approve" ? "Approval" : "Publish",
+        type,
+        status: done ? "COMPLETED" : "PENDING",
+        input: null,
+        output: done ? (key === "publish" ? { postUrl, demo: true } : { ok: true }) : null,
+        error: null,
+        startedAt: done ? iso() : null,
+        completedAt: done ? iso() : null,
+      });
+    }
+    emit(
+      a,
+      runId,
+      "approval.approved",
+      later ? "You wrote an X post, to be posted later" : "You wrote an X post",
+      {
+        approvalId,
+      },
+    );
+    store.commit();
+    return ok({ runId });
+  },
+
+  async reschedule(approvalId, publishAt) {
+    const ap = S().approvals.find((x) => x.id === approvalId);
+    if (!ap) return fail("not_found", "Post not found.");
+    const run = S().runs.find((r) => r.id === ap.runId);
+    if (ap.status !== "APPROVED" || !run || !["QUEUED", "RUNNING"].includes(run.status))
+      return fail("invalid", "This post is no longer waiting. It cannot be moved.");
+    const t = new Date(publishAt).getTime();
+    if (t < now().getTime() - 60_000 || t > now().getTime() + 7 * D)
+      return fail("invalid", "Pick a time from now to 7 days ahead.");
+    tick();
+    ap.publishAfter = publishAt;
+    run.summary = `Scheduled to post at ${formatDateTime(publishAt)} (demo: nothing is really posted).`;
+    store.commit();
+    return ok(true as const);
+  },
+};
+
 const approvals: Repositories["approvals"] = {
   async list() {
     settleExpired();
@@ -854,6 +992,7 @@ export const repositories: Repositories = {
   runs: detached(runs),
   events: detached(events),
   approvals: detached(approvals),
+  posts: detached(posts),
   integrations: detached(integrations),
   analytics: detached(analytics),
   settings: detached(settings),

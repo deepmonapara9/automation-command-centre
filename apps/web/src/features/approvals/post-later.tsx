@@ -37,7 +37,13 @@ export function PostLaterDialog({
   onOpenChange,
   busy,
   onChoose,
+  title = "Approve and post later",
+  description = "You approve now. It is posted at the time you choose, using your device's clock. You can cancel the run before then.",
+  action = "Approve for this time",
 }: {
+  title?: string;
+  description?: string;
+  action?: string;
   open: boolean;
   onOpenChange: (o: boolean) => void;
   busy: boolean;
@@ -65,8 +71,8 @@ export function PostLaterDialog({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
-      title="Approve and post later"
-      description="You approve now. It is posted at the time you choose, using your device's clock. You can cancel the run before then."
+      title={title}
+      description={description}
     >
       <fieldset className="space-y-2">
         <legend className="sr-only">When to post</legend>
@@ -124,7 +130,7 @@ export function PostLaterDialog({
           disabled={!valid || busy}
           onClick={() => chosen && onChoose(chosen)}
         >
-          Approve for this time
+          {action}
         </Button>
       </div>
     </Modal>

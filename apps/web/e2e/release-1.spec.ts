@@ -4,6 +4,8 @@ const SECTIONS = [
   "Overview",
   "Automations",
   "Executions",
+  "Write a post",
+  "Calendar",
   "Schedules",
   "Approvals",
   "Integrations",
@@ -561,4 +563,48 @@ test("settings offers Claude drafting, and the demo says it needs a real account
   await page.getByLabel("How your posts should sound").fill("Plain and direct.");
   await expect(page.getByRole("button", { name: "Save style notes" })).toBeEnabled();
   await expect(page.getByLabel(/Haiku 5.5/)).toBeChecked();
+});
+
+test("a post can be written, scheduled, moved and cancelled from the calendar", async ({
+  page,
+}) => {
+  await page.goto("/compose");
+  await expect(page.getByRole("button", { name: "Post now" })).toBeDisabled();
+  await page.getByLabel("Your post").fill("A post I wrote myself, for later.");
+  await expect(page.getByText("33 / 280")).toBeVisible();
+  await page.getByRole("button", { name: "Post later" }).click();
+  const dialog = page.getByRole("dialog", { name: "Post later" });
+  await dialog.getByLabel("In 1 hour").check();
+  await dialog.getByRole("button", { name: "Schedule it" }).click();
+  await expect(page).toHaveURL(/\/calendar/);
+  const item = page.getByTestId("calendar-item").filter({ hasText: "A post I wrote myself" });
+  await expect(item).toBeVisible();
+  await item.getByRole("button", { name: "Move" }).click();
+  const move = page.getByRole("dialog", { name: "Move this post" });
+  await move.getByLabel("In 1 hour").check();
+  await move.getByRole("button", { name: "Move it" }).click();
+  await expect(page.getByText("Moved.")).toBeVisible();
+  await item.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel post" }).click();
+  await expect(item).toHaveCount(0);
+  // The hidden "Posts I write" automation never appears in the automations list.
+  await page.goto("/automations");
+  await expect(page.getByText("Posts I write")).toHaveCount(0);
+});
+
+test("writing a post asks before it posts now, and refuses a post that is too long", async ({
+  page,
+}) => {
+  await page.goto("/compose");
+  await page.getByLabel("Your post").fill("x".repeat(300));
+  await expect(page.getByRole("alert").getByText(/over the 280 limit/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Post now" })).toBeDisabled();
+  await page.getByLabel("Your post").fill("Written by hand.");
+  await page.getByRole("button", { name: "Post now" }).click();
+  await expect(page.getByRole("dialog", { name: "Post this to X now?" })).toBeVisible();
+  await page.getByRole("button", { name: "Not yet" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Post now" }).click();
+  await page.getByRole("button", { name: "Yes, post it" }).click();
+  await expect(page).toHaveURL(/executions/);
 });
