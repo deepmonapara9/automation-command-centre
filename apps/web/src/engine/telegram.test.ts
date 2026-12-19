@@ -65,8 +65,9 @@ describe("messages", () => {
     expect(m.keyboard[0]!.map((b) => b.text)).toEqual(["Approve", "Reject"]);
   });
 
-  it("makes posting a second, explicit tap", () => {
+  it("makes posting a second, explicit tap, and says nothing is posted yet", () => {
     const c = confirmMessage({ id: ID, revision: 2, text: "Hello" });
+    expect(c.text).toContain("Nothing is posted yet");
     expect(c.keyboard[0]!.map((b) => b.text)).toEqual(["Yes, post it", "Cancel"]);
     expect(c.keyboard[0]![0]!.callback_data.startsWith("y:")).toBe(true);
   });

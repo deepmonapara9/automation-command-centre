@@ -64,7 +64,7 @@ export function approvalMessage(a: {
 
 export function confirmMessage(a: { id: string; revision: number; text: string }) {
   return {
-    text: `Post this to X now?\n\n${a.text}`,
+    text: `Nothing is posted yet. Tap “Yes, post it” to publish this to X:\n\n${a.text}`,
     keyboard: [
       [
         { text: "Yes, post it", callback_data: `y:${a.id}:${a.revision}` },
