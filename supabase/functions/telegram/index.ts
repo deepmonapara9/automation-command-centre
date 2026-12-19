@@ -18,6 +18,43 @@ const db = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
+// The bot token: an Edge Function secret if one is set, otherwise the one kept in the vault.
+async function botToken(): Promise<string | undefined> {
+  const fromEnv = Deno.env.get("TELEGRAM_BOT_TOKEN");
+  if (fromEnv) return fromEnv;
+  const { data } = await db.rpc("engine_get_telegram_token");
+  return typeof data === "string" && data ? data : undefined;
+}
+
+// Sends the approval messages that are waiting. Called every minute by the database.
+async function drain(token: string): Promise<number> {
+  const { data } = await db.rpc("engine_claim_chat", { p_limit: 10 });
+  let sent = 0;
+  for (const m of (data ?? []) as {
+    chatId: number;
+    approvalId: string;
+    revision: number;
+    text: string;
+    automation: string;
+    expiresAt: string;
+  }[]) {
+    const msg = approvalMessage({
+      id: m.approvalId,
+      revision: m.revision,
+      text: m.text,
+      automation: m.automation,
+      expiresAt: m.expiresAt,
+    });
+    const out = await tg(fetch, token, "sendMessage", {
+      chat_id: m.chatId,
+      text: msg.text,
+      reply_markup: { inline_keyboard: msg.keyboard },
+    });
+    if (out.ok) sent++;
+  }
+  return sent;
+}
+
 async function webhookSecret(): Promise<string> {
   const { data } = await db.rpc("engine_get_telegram_secret");
   if (typeof data === "string" && data) return data;
@@ -30,7 +67,34 @@ async function webhookSecret(): Promise<string> {
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
-  const token = Deno.env.get("TELEGRAM_BOT_TOKEN");
+  const token = await botToken();
+
+  // From the database's timer.
+  const worker = req.headers.get("x-worker-secret");
+  if (worker) {
+    const { data: ok } = await db.rpc("engine_verify_secret", { p: worker });
+    if (ok !== true) return json({ error: "unauthorized" }, 401);
+    const body = (await req.json().catch(() => ({}))) as { action?: string };
+    if (body.action === "setup") {
+      // Checks the token with Telegram and points the bot at this function.
+      if (!token) return json({ ok: false, error: "not_configured" });
+      const me = await tg(fetch, token, "getMe", {});
+      const username = (me.result as { username?: string } | undefined)?.username;
+      if (!me.ok || !username) return json({ ok: false, error: "bad_token" });
+      const hook = await tg(fetch, token, "setWebhook", {
+        url: `${URL_}/functions/v1/telegram`,
+        secret_token: await webhookSecret(),
+        allowed_updates: ["message", "callback_query"],
+        drop_pending_updates: true,
+      });
+      return json({
+        ok: hook.ok,
+        botUsername: username,
+        error: hook.ok ? undefined : "webhook_failed",
+      });
+    }
+    return json({ sent: token ? await drain(token) : 0 });
+  }
 
   // From Telegram.
   const header = req.headers.get("x-telegram-bot-api-secret-token");
