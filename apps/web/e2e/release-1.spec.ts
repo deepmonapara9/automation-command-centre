@@ -549,3 +549,16 @@ test("analytics shows post results, and settings offers Telegram", async ({ page
     page.getByRole("alert").filter({ hasText: "Telegram needs a real account." }),
   ).toBeVisible();
 });
+
+test("settings offers Claude drafting, and the demo says it needs a real account", async ({
+  page,
+}) => {
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Write drafts with Claude" })).toBeVisible();
+  await page.getByLabel("Anthropic API key").fill("sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  await page.getByRole("button", { name: "Save and test key" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "needs a real account" })).toBeVisible();
+  await page.getByLabel("How your posts should sound").fill("Plain and direct.");
+  await expect(page.getByRole("button", { name: "Save style notes" })).toBeEnabled();
+  await expect(page.getByLabel(/Haiku 5.5/)).toBeChecked();
+});

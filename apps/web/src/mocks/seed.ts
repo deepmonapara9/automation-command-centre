@@ -909,6 +909,8 @@ const settings: UserSettings = {
   emailDigests: false,
   notifyApprovals: true,
   notifyFailures: true,
+  aiModel: "claude-haiku-5-5",
+  writingStyle: null,
 };
 
 // Events derived from runs, for a coherent timeline.

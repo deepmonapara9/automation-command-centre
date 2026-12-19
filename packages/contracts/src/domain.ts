@@ -217,6 +217,10 @@ export const UserSettings = z.object({
   notifyApprovals: z.boolean(),
   /** Push a notification when a run fails. */
   notifyFailures: z.boolean(),
+  /** Which Claude model writes drafts, when a key is connected. */
+  aiModel: z.enum(["claude-haiku-5-5", "claude-sonnet-5-5"]),
+  /** The person's own notes on how their posts should sound. */
+  writingStyle: z.string().max(1500).nullable(),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

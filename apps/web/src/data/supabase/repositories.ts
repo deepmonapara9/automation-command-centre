@@ -154,7 +154,7 @@ async function currentSettings(): Promise<UserSettings> {
     await sb()
       .from("profiles")
       .select(
-        "name, email, timezone, default_approval_expiry_hours, monthly_limit_usd, email_digests, notify_approvals, notify_failures",
+        "name, email, timezone, default_approval_expiry_hours, monthly_limit_usd, email_digests, notify_approvals, notify_failures, ai_model, writing_style",
       )
       .eq("id", auth.user.id)
       .maybeSingle(),
@@ -167,6 +167,8 @@ async function currentSettings(): Promise<UserSettings> {
     email_digests: boolean;
     notify_approvals: boolean;
     notify_failures: boolean;
+    ai_model: "claude-haiku-5-5" | "claude-sonnet-5-5";
+    writing_style: string | null;
   } | null;
   if (!row) throw new Error("Could not load your profile. Try again.");
   return {
@@ -179,6 +181,8 @@ async function currentSettings(): Promise<UserSettings> {
     emailDigests: row.email_digests,
     notifyApprovals: row.notify_approvals,
     notifyFailures: row.notify_failures,
+    aiModel: row.ai_model,
+    writingStyle: row.writing_style,
   };
 }
 
@@ -660,6 +664,16 @@ const settingsRepo: Repositories["settings"] = {
     if (patch.defaultApprovalExpiryHours !== undefined) {
       change.default_approval_expiry_hours = patch.defaultApprovalExpiryHours;
     }
+    if (patch.aiModel !== undefined) {
+      if (patch.aiModel !== "claude-haiku-5-5" && patch.aiModel !== "claude-sonnet-5-5")
+        return fail("invalid", "Pick one of the listed models.");
+      change.ai_model = patch.aiModel;
+    }
+    if (patch.writingStyle !== undefined) {
+      const t = patch.writingStyle?.trim() ?? "";
+      if (t.length > 1500) return fail("invalid", "Keep the style notes under 1,500 characters.");
+      change.writing_style = t || null;
+    }
     if (patch.notifyApprovals !== undefined)
       change.notify_approvals = patch.notifyApprovals === true;
     if (patch.notifyFailures !== undefined) change.notify_failures = patch.notifyFailures === true;
@@ -679,6 +693,30 @@ const settingsRepo: Repositories["settings"] = {
 
   async resetDemo() {
     /* Real data is never reset from the screen. */
+  },
+};
+
+const aiRepo: Repositories["ai"] = {
+  async status() {
+    const res = await sb().rpc("ai_key_status");
+    const r = (res.data ?? {}) as { connected?: boolean; last4?: string | null };
+    return { connected: r.connected === true, last4: r.last4 ?? null };
+  },
+  async saveKey(key) {
+    const res = await sb().rpc("save_anthropic_key", { p_key: key });
+    return res.error ? failFrom(res.error) : done(ok(true as const));
+  },
+  async removeKey() {
+    const res = await sb().rpc("remove_anthropic_key");
+    return res.error ? failFrom(res.error) : done(ok(true as const));
+  },
+  async test() {
+    const { data, error } = await sb().functions.invoke("claude", { body: { action: "test" } });
+    if (error) return fail("failed", "Could not reach the key check. Try again in a minute.");
+    const r = data as { ok?: boolean; message?: string; model?: string };
+    return r.ok && r.model
+      ? ok({ model: r.model })
+      : fail("failed", r.message ?? "The key check did not work.");
   },
 };
 
@@ -773,4 +811,5 @@ export const supabaseRepositories: Repositories = {
   push: pushRepo,
   sources: sourcesRepo,
   chat: chatRepo,
+  ai: aiRepo,
 };

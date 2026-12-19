@@ -18,6 +18,7 @@ import { useToast } from "@/components/toast";
 import { repos, useQuery } from "@/hooks/use-query";
 import { NotificationsCard } from "@/features/settings/notifications-card";
 import { TelegramCard } from "@/features/settings/telegram-card";
+import { ClaudeCard } from "@/features/settings/claude-card";
 import { InstallCard } from "@/features/settings/install-card";
 import { SpendingCard } from "@/features/spending/spending";
 import { isDemo } from "@/lib/supabase/config";
@@ -152,12 +153,7 @@ function Form({ initial }: { initial: UserSettings }) {
         <NotificationsCard settings={initial} />
         <TelegramCard />
         <InstallCard />
-        <Card>
-          <CardHeader title="Writing style" />
-          <p className="p-4 text-sm text-muted">
-            Writing samples and style notes arrive in release 2, when drafts are generated for real.
-          </p>
-        </Card>
+        <ClaudeCard settings={initial} />
         {isDemo ? (
           <Card>
             <CardHeader title="Your data" />

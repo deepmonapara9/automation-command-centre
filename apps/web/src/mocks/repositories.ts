@@ -865,6 +865,20 @@ export const repositories: Repositories = {
       return fail("unavailable", "Source lists need a real account.");
     },
   }),
+  ai: detached({
+    async status() {
+      return { connected: false, last4: null };
+    },
+    async saveKey() {
+      return fail("unavailable", "Claude drafting needs a real account.");
+    },
+    async removeKey() {
+      return ok(true as const);
+    },
+    async test() {
+      return fail("unavailable", "Claude drafting needs a real account.");
+    },
+  }),
   chat: detached({
     async status() {
       return { linked: false, linkedAt: null };

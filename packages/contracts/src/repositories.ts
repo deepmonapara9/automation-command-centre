@@ -195,6 +195,17 @@ export interface ChatRepository {
   unlink(): Promise<Result<true>>;
 }
 
+export type AiStatus = { connected: boolean; last4: string | null };
+
+/** Connecting a Claude API key for drafting. The key is stored on the server; it can be saved and removed but never read back. */
+export interface AiRepository {
+  status(): Promise<AiStatus>;
+  saveKey(key: string): Promise<Result<true>>;
+  removeKey(): Promise<Result<true>>;
+  /** Makes one tiny request to check the key works and the account has credit. */
+  test(): Promise<Result<{ model: string }>>;
+}
+
 export type PushSubscriptionInput = { endpoint: string; p256dh: string; auth: string };
 
 /** Notifications to this person's devices. Only real accounts have them; the demo has none. */
@@ -239,4 +250,5 @@ export interface Repositories {
   push: PushRepository;
   sources: SourcesRepository;
   chat: ChatRepository;
+  ai: AiRepository;
 }
