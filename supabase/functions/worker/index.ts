@@ -18,12 +18,16 @@ import {
   tooSimilar,
   type FeedItem,
   type PlanStep,
+  type SourcePrefs,
   type Scored,
 } from "./engine.ts";
 import { publishApproved, type Stored } from "../_shared/publish.ts";
 import { X_API } from "../_shared/xapi.ts";
 import { sendEmail } from "../_shared/email.ts";
 import { generateVapid, sendPush } from "../_shared/webpush.ts";
+import { fetchPostMetrics } from "../_shared/xmetrics.ts";
+import { approvalMessage, tg } from "../_shared/telegram.ts";
+import { needsRefresh, refreshTokens } from "../_shared/xapi.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -90,7 +94,19 @@ async function tick() {
   } catch (e) {
     console.error("push failed", e);
   }
-  return { scheduled, claimed: runs.length, pushed };
+  let results = 0;
+  let chats = 0;
+  try {
+    results = await drainMetrics();
+  } catch (e) {
+    console.error("metrics failed", e);
+  }
+  try {
+    chats = await drainChat();
+  } catch (e) {
+    console.error("chat failed", e);
+  }
+  return { scheduled, claimed: runs.length, pushed, results, chats };
 }
 
 /** The key pair that signs notifications. Made on the first tick and kept in the vault. */
@@ -131,6 +147,106 @@ async function drainPush(): Promise<number> {
       if (out.ok) sent++;
       else if (out.gone) await db.rpc("engine_drop_push", { p_endpoint: sub.endpoint });
     }
+  }
+  return sent;
+}
+
+// What X reports about posts that went out: once after an hour, a day and a week. Each read costs
+// a little, so it counts toward the spending limit and stops when the limit is reached.
+const READ_COST = 0.005;
+
+async function drainMetrics(): Promise<number> {
+  const { data } = await db.rpc("engine_posts_needing_metrics", { p_limit: 5 });
+  const apiBase = Deno.env.get("X_API_BASE") ?? X_API;
+  let taken = 0;
+  for (const p of (data ?? []) as {
+    draft_id: string;
+    user_id: string;
+    post_id: string;
+    slot: string;
+  }[]) {
+    if (
+      (await db.rpc("engine_over_limit", { p_user: p.user_id, p_extra: READ_COST })).data === true
+    )
+      continue;
+    let tokens =
+      ((await db.rpc("engine_get_x_tokens", { p_user: p.user_id })).data as Stored | null) ?? null;
+    if (!tokens) continue; // X is not connected; try again later
+    if (needsRefresh(tokens)) {
+      try {
+        const fresh = await refreshTokens(
+          fetch,
+          {
+            clientId: Deno.env.get("X_CLIENT_ID") ?? "",
+            clientSecret: Deno.env.get("X_CLIENT_SECRET") ?? "",
+            redirectUri: "",
+            apiBase,
+          },
+          tokens.refresh_token,
+        );
+        tokens = { ...fresh, user_id: tokens.user_id, username: tokens.username };
+        const { data: i } = await db
+          .from("integrations")
+          .select("account_label, scopes")
+          .eq("user_id", p.user_id)
+          .eq("provider", "x")
+          .maybeSingle();
+        await db.rpc("engine_store_x_tokens", {
+          p_user: p.user_id,
+          p_tokens: tokens,
+          p_label: i?.account_label ?? `@${tokens.username}`,
+          p_scopes: i?.scopes ?? [],
+        });
+      } catch {
+        continue;
+      }
+    }
+    const out = await fetchPostMetrics(fetch, apiBase, tokens.access_token, p.post_id);
+    if (!out.ok && (out.reason === "auth" || out.reason === "rate" || out.reason === "credits"))
+      continue; // try again later
+    await db.rpc("engine_record_metrics", {
+      p_draft: p.draft_id,
+      p_slot: p.slot,
+      p_likes: out.ok ? out.metrics.likes : null,
+      p_reposts: out.ok ? out.metrics.reposts : null,
+      p_replies: out.ok ? out.metrics.replies : null,
+      p_quotes: out.ok ? out.metrics.quotes : null,
+      p_impressions: out.ok ? out.metrics.impressions : null,
+      p_error: out.ok ? null : out.message,
+      p_cost: out.ok ? READ_COST : 0,
+    });
+    taken++;
+  }
+  return taken;
+}
+
+// Drafts waiting for approval, sent to the person's Telegram with Approve and Reject buttons.
+async function drainChat(): Promise<number> {
+  const token = Deno.env.get("TELEGRAM_BOT_TOKEN");
+  if (!token) return 0;
+  const { data } = await db.rpc("engine_claim_chat", { p_limit: 10 });
+  let sent = 0;
+  for (const m of (data ?? []) as {
+    chatId: number;
+    approvalId: string;
+    revision: number;
+    text: string;
+    automation: string;
+    expiresAt: string;
+  }[]) {
+    const msg = approvalMessage({
+      id: m.approvalId,
+      revision: m.revision,
+      text: m.text,
+      automation: m.automation,
+      expiresAt: m.expiresAt,
+    });
+    const out = await tg(fetch, token, "sendMessage", {
+      chat_id: m.chatId,
+      text: msg.text,
+      reply_markup: { inline_keyboard: msg.keyboard },
+    });
+    if (out.ok) sent++;
   }
   return sent;
 }
@@ -289,7 +405,16 @@ async function runStep(
       const rs = plan.find((p) => p.type === "research.web");
       const research = outputOf(rs?.key ?? "") as { items?: FeedItem[] } | null;
       const topics = (rs?.config?.topics as string[] | undefined) ?? [];
-      const chosen = await enrich(assess(research?.items ?? [], topics, new Date()));
+      const { data: prefs } = await db.rpc("engine_source_preferences", { p_user: run.user_id });
+      const chosen = await enrich(
+        assess(
+          research?.items ?? [],
+          topics,
+          new Date(),
+          3,
+          (prefs as SourcePrefs | null) ?? { blocked: [], preferred: [] },
+        ),
+      );
       const output = { considered: research?.items?.length ?? 0, chosen };
       if (!chosen.length) {
         return {
@@ -407,6 +532,20 @@ async function runStep(
         .limit(1)
         .single();
       const draftId = d!.id as string;
+      // Approved for later: hold the run until then, without recording a step or failing it.
+      const { data: sched } = await db
+        .from("approvals")
+        .select("publish_after")
+        .eq("run_id", run.id)
+        .eq("status", "APPROVED")
+        .order("reviewed_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const after = sched?.publish_after ? Date.parse(sched.publish_after as string) : 0;
+      if (after > Date.now()) {
+        await db.rpc("engine_defer_run", { p_run: run.id, p_until: new Date(after).toISOString() });
+        return { kind: "published-blocked" };
+      }
       await db.rpc("engine_record_step", {
         p_run: run.id,
         p_key: step.key,

@@ -25,6 +25,7 @@ import { useRunHref } from "@/hooks/use-run-href";
 import { cn } from "@/lib/cn";
 import { formatDateTime, relative, usd } from "@/lib/format";
 import { APPROVAL_STATUS } from "@/lib/status";
+import { PostLaterDialog } from "./post-later";
 
 export function ApprovalsScreen() {
   const params = useSearchParams();
@@ -162,6 +163,7 @@ function Review({ detail }: { detail: ApprovalDetail }) {
   const runHref = useRunHref();
   const [text, setText] = useState(d.text);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [laterOpen, setLaterOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -182,7 +184,7 @@ function Review({ detail }: { detail: ApprovalDetail }) {
     return true;
   }
 
-  async function approve() {
+  async function approve(publishAt?: Date) {
     setBusy(true);
     setProblem(null);
     // Approving sends the revision it saw. If the draft changed meanwhile it gets a 409 with the latest.
@@ -196,9 +198,18 @@ function Review({ detail }: { detail: ApprovalDetail }) {
       }
       revision = s.value.revision;
     }
-    const r = await repos.approvals.approve(a.id, { revision, text });
+    const r = await repos.approvals.approve(a.id, {
+      revision,
+      text,
+      publishAt: publishAt?.toISOString(),
+    });
     setBusy(false);
-    if (r.ok)
+    setLaterOpen(false);
+    if (r.ok && publishAt)
+      toast.success(
+        `Approved. It will be posted at ${publishAt.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}.`,
+      );
+    else if (r.ok)
       toast.success(
         a.demo
           ? "Approved. In this demo nothing is really posted."
@@ -245,6 +256,9 @@ function Review({ detail }: { detail: ApprovalDetail }) {
                 </span>,
               ],
               ["Expires", `${formatDateTime(a.expiresAt)} (${relative(a.expiresAt)})`],
+              ...(a.publishAfter
+                ? [["Set to post at", formatDateTime(a.publishAfter)] as [string, string]]
+                : []),
               [
                 "Run",
                 <Link key="r" href={runHref(a.runId)} className="text-accent hover:underline">
@@ -359,6 +373,7 @@ function Review({ detail }: { detail: ApprovalDetail }) {
           {pending ? (
             <div className="flex flex-wrap justify-end gap-2 max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-md:z-20 max-md:flex-nowrap max-md:border-t max-md:border-line max-md:bg-surface/95 max-md:p-3 max-md:backdrop-blur">
               <Button
+                className="max-md:hidden"
                 onClick={async () => {
                   if (await save()) toast.success("Draft saved.");
                 }}
@@ -369,10 +384,13 @@ function Review({ detail }: { detail: ApprovalDetail }) {
               <Button variant="danger" onClick={() => setRejectOpen(true)} disabled={busy}>
                 Reject
               </Button>
+              <Button onClick={() => setLaterOpen(true)} disabled={busy || problems.length > 0}>
+                Post later
+              </Button>
               <Button
                 variant="primary"
                 className="max-md:flex-1"
-                onClick={approve}
+                onClick={() => void approve()}
                 disabled={busy || problems.length > 0}
               >
                 {a.demo ? "Approve and publish" : "Approve"}
@@ -400,17 +418,27 @@ function Review({ detail }: { detail: ApprovalDetail }) {
                     {s.url} · {s.date}
                   </p>
                 </div>
-                <span
-                  className="shrink-0 font-mono text-xs text-muted"
-                  title="Relevance, recency and reliability"
-                >
-                  score {s.score.toFixed(2)}
-                </span>
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <span
+                    className="font-mono text-xs text-muted"
+                    title="Relevance, recency and reliability"
+                  >
+                    score {s.score.toFixed(2)}
+                  </span>
+                  <SourceButtons url={s.url} />
+                </div>
               </li>
             ))}
           </ul>
         )}
       </Card>
+
+      <PostLaterDialog
+        open={laterOpen}
+        onOpenChange={setLaterOpen}
+        busy={busy}
+        onChoose={(at) => void approve(at)}
+      />
 
       <Modal
         open={rejectOpen}
@@ -439,3 +467,39 @@ function Review({ detail }: { detail: ApprovalDetail }) {
 }
 
 export type { Approval };
+
+/** Mark the site behind a source: never use it again, or rank it a little higher. */
+function SourceButtons({ url }: { url: string }) {
+  const toast = useToast();
+  let host = "";
+  try {
+    host = new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+  const mark = async (kind: "blocked" | "preferred") => {
+    const r = await repos.sources.set(host, kind);
+    r.ok
+      ? toast.success(
+          kind === "blocked"
+            ? `${host} will not be used again.`
+            : `${host} will be ranked a little higher.`,
+        )
+      : toast.error(r.message);
+  };
+  return (
+    <div className="flex gap-1.5">
+      <Button size="sm" onClick={() => void mark("preferred")} aria-label={`Good source: ${host}`}>
+        Good source
+      </Button>
+      <Button
+        size="sm"
+        variant="danger"
+        onClick={() => void mark("blocked")}
+        aria-label={`Never use ${host}`}
+      >
+        Never use
+      </Button>
+    </div>
+  );
+}

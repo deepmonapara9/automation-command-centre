@@ -81,6 +81,7 @@ export type ApprovalRow = {
   note: string | null;
   expires_at: string;
   reviewed_at: string | null;
+  publish_after: string | null;
   created_at: string;
   automation_runs: { automation_id: string; automations: { name: string } | null } | null;
 };
@@ -212,6 +213,7 @@ export const mapApproval = (r: ApprovalRow): Approval => ({
   approvedText: typeof r.approved_action?.text === "string" ? r.approved_action.text : null,
   draftedBy:
     typeof r.proposed_action.provider === "string" ? r.proposed_action.provider : undefined,
+  publishAfter: r.publish_after,
   createdAt: r.created_at,
   demo: false,
 });

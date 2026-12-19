@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { ResearchSettings, SourceLists } from "./research-settings";
 import { useRouter } from "next/navigation";
 import {
   Async,
@@ -164,6 +165,10 @@ export function AutomationDetail({ id }: { id: string }) {
                   ))}
                 </ol>
               </Card>
+              {a.status !== "ARCHIVED" && (
+                <ResearchSettings key={d.plan.version} automationId={a.id} plan={d.plan} />
+              )}
+              <SourceLists />
             </div>
 
             <Card>

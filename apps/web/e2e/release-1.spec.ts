@@ -499,3 +499,53 @@ test("settings has a notifications card that says when it is not available", asy
   // The demo has no real account to notify, so there is no button that cannot work.
   await expect(page.getByRole("button", { name: "Turn on for this device" })).toHaveCount(0);
 });
+
+test("what an automation researches can be changed, and bad input is explained", async ({
+  page,
+}) => {
+  await page.goto("/automations/auto-x");
+  await expect(page.getByRole("heading", { name: "What it researches" })).toBeVisible();
+  await page.getByLabel("Topics").fill("agents, evals, observability");
+  await page.getByLabel("News feeds").fill("http://not-secure.example.com/feed");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Every feed must be a full https:// address.")).toBeVisible();
+  await page.getByLabel("News feeds").fill("https://example.com/feed.xml");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved. It applies from the next run.")).toBeVisible();
+  await expect(page.getByText("v2 (active)")).toBeVisible();
+  await expect(page.getByLabel("Topics")).toHaveValue("agents, evals, observability");
+});
+
+test("a draft can be approved to post later, with the time kept", async ({ page }) => {
+  await page.goto("/approvals?id=appr-1");
+  await page.getByRole("button", { name: "Post later" }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve and post later" });
+  await expect(dialog.getByRole("button", { name: "Approve for this time" })).toBeDisabled();
+  await dialog.getByLabel("In 1 hour").check();
+  await dialog.getByRole("button", { name: "Approve for this time" }).click();
+  await expect(page.getByText(/Approved\. It will be posted at/)).toBeVisible();
+  await expect(page.getByText("Set to post at")).toBeVisible();
+});
+
+test("sites can be marked from a draft's sources, and the demo says it needs an account", async ({
+  page,
+}) => {
+  await page.goto("/approvals?id=appr-1");
+  await page
+    .getByRole("button", { name: /Never use example\.com/ })
+    .first()
+    .click();
+  await expect(page.getByText("Source lists need a real account.")).toBeVisible();
+});
+
+test("analytics shows post results, and settings offers Telegram", async ({ page }) => {
+  await page.goto("/analytics");
+  await expect(page.getByRole("heading", { name: "Post results" })).toBeVisible();
+  await expect(page.getByText("No posts yet")).toBeVisible();
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Approve from Telegram" })).toBeVisible();
+  await page.getByRole("button", { name: "Link Telegram" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Telegram needs a real account." }),
+  ).toBeVisible();
+});

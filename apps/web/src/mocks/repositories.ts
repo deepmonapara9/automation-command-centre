@@ -12,6 +12,7 @@ import type {
   Result,
   Run,
   ApprovalDecisionError,
+  SourcePreference,
 } from "@acc/contracts";
 import {
   containsLink,
@@ -21,6 +22,7 @@ import {
   xPostCostUsd,
 } from "@acc/contracts";
 import { ago, now, tick, D, M } from "./clock";
+import { formatDateTime } from "@/lib/format";
 import { store } from "./store";
 import { X_SCOPES_LIST } from "./seed";
 
@@ -163,6 +165,35 @@ const automations: Repositories["automations"] = {
     emit(a, null, "automation.activated", `Activated “${a.name}”`);
     store.commit();
     if (input.runNow) await automations.runNow(id);
+    return ok(a);
+  },
+  async updateSettings(id, input) {
+    const a = S().automations.find((x) => x.id === id);
+    if (!a) return fail("not_found", "Automation not found.");
+    const topics = [
+      ...new Set(input.topics.map((t) => t.trim()).filter((t) => t.length >= 2 && t.length <= 40)),
+    ];
+    if (topics.length < 1 || topics.length > 8)
+      return fail("invalid", "Give 1 to 8 topics, each 2 to 40 characters.");
+    const feeds = [...new Set(input.feeds.map((f) => f.trim()).filter(Boolean))];
+    if (feeds.length > 8) return fail("invalid", "Use up to 8 feeds.");
+    if (feeds.some((f) => !/^https:\/\/\S{4,250}$/.test(f)))
+      return fail("invalid", "Every feed must be a full https:// address.");
+    const plan = S().plans[id] as Plan;
+    const step = plan.steps.find((s) => s.type === "research.web" && s.config?.mode !== "links");
+    if (!step) return fail("invalid", "This automation has nothing to research.");
+    step.config = { ...(step.config ?? {}), topics, ...(feeds.length ? { feeds } : {}) };
+    if (!feeds.length) delete step.config.feeds;
+    plan.version += 1;
+    a.activeVersion = plan.version;
+    a.updatedAt = iso();
+    emit(
+      a,
+      null,
+      "automation.updated",
+      `Changed what “${a.name}” researches (version ${plan.version})`,
+    );
+    store.commit();
     return ok(a);
   },
   async pause(id, policy = "finish") {
@@ -552,6 +583,26 @@ const approvals: Repositories["approvals"] = {
     if (problems.length) return afail("invalid", problems[0]!.message);
     tick();
     d.text = input.text;
+    const later = input.publishAt && new Date(input.publishAt).getTime() > now().getTime() + 60_000;
+    if (later) {
+      d.status = "APPROVED";
+      a.status = "APPROVED";
+      a.reviewedAt = iso();
+      a.approvedText = input.text;
+      a.publishAfter = input.publishAt;
+      const run = S().runs.find((r) => r.id === a.runId)!;
+      run.status = "RUNNING";
+      run.summary = `Approved. Scheduled to post at ${formatDateTime(input.publishAt!)} (demo: nothing is really posted).`;
+      emit(
+        autoName(a.automationId),
+        run.id,
+        "approval.approved",
+        "Approved an X post, to be posted later",
+        { approvalId: id },
+      );
+      store.commit();
+      return ok(a);
+    }
     d.status = "PUBLISHED";
     d.postUrl = "https://x.example/demo/status/0000000000000003";
     a.status = "APPROVED";
@@ -660,6 +711,9 @@ function monthSpent(): number {
 }
 
 const analytics: Repositories["analytics"] = {
+  async posts() {
+    return [];
+  },
   async spend() {
     const spentUsd = Number(monthSpent().toFixed(3));
     const limitUsd = S().settings.monthlyLimitUsd ?? null;
@@ -803,6 +857,25 @@ export const repositories: Repositories = {
   integrations: detached(integrations),
   analytics: detached(analytics),
   settings: detached(settings),
+  sources: detached({
+    async list() {
+      return [] as SourcePreference[];
+    },
+    async set() {
+      return fail("unavailable", "Source lists need a real account.");
+    },
+  }),
+  chat: detached({
+    async status() {
+      return { linked: false, linkedAt: null };
+    },
+    async start() {
+      return fail("unavailable", "Telegram needs a real account.");
+    },
+    async unlink() {
+      return ok(true as const);
+    },
+  }),
   push: detached({
     async publicKey() {
       return null;

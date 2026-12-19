@@ -17,6 +17,7 @@ import {
 import { useToast } from "@/components/toast";
 import { repos, useQuery } from "@/hooks/use-query";
 import { NotificationsCard } from "@/features/settings/notifications-card";
+import { TelegramCard } from "@/features/settings/telegram-card";
 import { InstallCard } from "@/features/settings/install-card";
 import { SpendingCard } from "@/features/spending/spending";
 import { isDemo } from "@/lib/supabase/config";
@@ -149,6 +150,7 @@ function Form({ initial }: { initial: UserSettings }) {
       <div className="space-y-4">
         <SpendingCard limitUsd={initial.monthlyLimitUsd} />
         <NotificationsCard settings={initial} />
+        <TelegramCard />
         <InstallCard />
         <Card>
           <CardHeader title="Writing style" />

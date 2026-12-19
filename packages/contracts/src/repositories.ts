@@ -99,6 +99,11 @@ export interface AutomationRepository {
   pause(id: string, runPolicy?: "finish" | "cancel"): Promise<Result<Automation>>;
   resume(id: string): Promise<Result<Automation>>;
   archive(id: string): Promise<Result<Automation>>;
+  /** What the research step looks at. Saved as a new version; runs already started are unaffected. */
+  updateSettings(
+    id: string,
+    input: { topics: string[]; feeds: string[] },
+  ): Promise<Result<Automation>>;
   runNow(id: string): Promise<Result<Run>>;
 }
 
@@ -129,7 +134,11 @@ export interface ApprovalRepository {
   editDraft(draftId: string, text: string): Promise<Result<ContentDraft>>;
   approve(
     id: string,
-    input: { revision: number; text: string },
+    input: {
+      revision: number;
+      text: string;
+      /** ISO time to post, up to 7 days ahead. Omit to post now. */ publishAt?: string;
+    },
   ): Promise<Result<Approval, ApprovalDecisionError>>;
   reject(id: string, reason?: string): Promise<Result<Approval, ApprovalDecisionError>>;
 }
@@ -143,8 +152,47 @@ export interface IntegrationRepository {
 export interface AnalyticsRepository {
   get(days: AnalyticsPeriod): Promise<AnalyticsData>;
   dashboard(): Promise<DashboardData>;
+  /** Published posts with what X reported about each. */
+  posts(): Promise<PostResult[]>;
   /** Spend so far this calendar month against the monthly limit. */
   spend(): Promise<SpendStatus>;
+}
+
+export type SourcePreference = { host: string; kind: "blocked" | "preferred" };
+
+/** Sites the person never wants used, and sites they like. Applies to every automation. */
+export interface SourcesRepository {
+  list(): Promise<SourcePreference[]>;
+  /** kind null removes the site from both lists. */
+  set(host: string, kind: SourcePreference["kind"] | null): Promise<Result<true>>;
+}
+
+export type PostResultSlot = {
+  slot: "1h" | "24h" | "7d";
+  takenAt: string;
+  likes: number | null;
+  reposts: number | null;
+  replies: number | null;
+  quotes: number | null;
+  impressions: number | null;
+  /** Why the numbers are missing, when they are. */
+  error: string | null;
+};
+
+export type PostResult = {
+  draftId: string;
+  automationName: string;
+  text: string;
+  url: string | null;
+  publishedAt: string | null;
+  slots: PostResultSlot[];
+};
+
+export interface ChatRepository {
+  status(): Promise<{ linked: boolean; linkedAt: string | null }>;
+  /** Starts linking Telegram: returns the bot's address with a one-time code. */
+  start(): Promise<Result<{ botUsername: string; code: string; deepLink: string }>>;
+  unlink(): Promise<Result<true>>;
 }
 
 export type PushSubscriptionInput = { endpoint: string; p256dh: string; auth: string };
@@ -189,4 +237,6 @@ export interface Repositories {
   analytics: AnalyticsRepository;
   settings: SettingsRepository;
   push: PushRepository;
+  sources: SourcesRepository;
+  chat: ChatRepository;
 }

@@ -177,6 +177,8 @@ export const Approval = z.object({
   approvedText: z.string().nullable(),
   /** What wrote the draft, for example "template (no AI provider connected)". */
   draftedBy: z.string().optional(),
+  /** When an approved post is set to go out, if later than now. */
+  publishAfter: Iso.nullable().optional(),
   createdAt: Iso,
   demo: z.boolean(),
 });

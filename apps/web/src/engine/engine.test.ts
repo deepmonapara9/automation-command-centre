@@ -462,3 +462,53 @@ describe("the main draft prefers a source that has something to say", () => {
     expect(text).toContain("lower latency and cost");
   });
 });
+
+describe("sources a person banned or likes", () => {
+  const items = [
+    item({ title: "AI agents on the rise", link: "https://www.comics.example.com/1" }),
+    item({ title: "AI tools for developers", link: "https://blog.good.example.org/2" }),
+    item({ title: "AI in production", link: "https://other.example.net/3" }),
+  ];
+
+  it("never uses a banned site, including its subdomains and the www form", () => {
+    const out = assess(items, ["AI"], NOW, 3, { blocked: ["comics.example.com"], preferred: [] });
+    expect(out.map((s) => s.link)).not.toContain("https://www.comics.example.com/1");
+    expect(out).toHaveLength(2);
+    const sub = assess([item({ link: "https://news.comics.example.com/x" })], ["AI"], NOW, 3, {
+      blocked: ["comics.example.com"],
+      preferred: [],
+    });
+    expect(sub).toEqual([]);
+  });
+
+  it("does not match a site that only ends the same way", () => {
+    const out = assess([item({ link: "https://notcomics.example.com/x" })], ["AI"], NOW, 3, {
+      blocked: ["comics.example.com"],
+      preferred: [],
+    });
+    expect(out).toHaveLength(1);
+  });
+
+  it("lifts a liked site by a little, and never lets an irrelevant story in", () => {
+    const base = assess(items, ["AI"], NOW);
+    const boosted = assess(items, ["AI"], NOW, 3, { blocked: [], preferred: ["good.example.org"] });
+    const before = base.find((s) => s.link.includes("good.example.org"))!.score;
+    const after = boosted.find((s) => s.link.includes("good.example.org"))!.score;
+    expect(after).toBeGreaterThan(before);
+    expect(after).toBeLessThanOrEqual(1);
+    const irrelevant = assess(
+      [
+        item({
+          title: "A recipe for soup",
+          summary: "Onions and stock.",
+          link: "https://blog.good.example.org/soup",
+        }),
+      ],
+      ["AI"],
+      NOW,
+      3,
+      { blocked: [], preferred: ["good.example.org"] },
+    );
+    expect(irrelevant).toEqual([]);
+  });
+});

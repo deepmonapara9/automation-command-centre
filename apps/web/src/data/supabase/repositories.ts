@@ -37,6 +37,17 @@ import {
 const RUN_SELECT = "*, automations(name), automation_versions(version)";
 const EVENT_SELECT = "*, automations(name)";
 const APPROVAL_SELECT = "*, automation_runs(automation_id, automations(name))";
+type PostResultSlotRow = {
+  slot: "1h" | "24h" | "7d";
+  taken_at: string;
+  likes: number | null;
+  reposts: number | null;
+  replies: number | null;
+  quotes: number | null;
+  impressions: number | null;
+  error: string | null;
+};
+
 const NOT_LIVE =
   "Failure explanations arrive in release 4, and connecting X needs an X developer app. Neither is live yet.";
 
@@ -265,6 +276,16 @@ const automationsRepo: Repositories["automations"] = {
     return done(ok(mapAutomation(res.data as AutomationRow, null)));
   },
 
+  async updateSettings(id, input) {
+    const res = await sb().rpc("update_automation_settings", {
+      p_automation: id,
+      p_topics: input.topics,
+      p_feeds: input.feeds,
+    });
+    if (res.error) return failFrom(res.error);
+    return done(ok(mapAutomation(res.data as AutomationRow, null)));
+  },
+
   async resume(id) {
     const row = check(
       await sb().from("automations").select("schedule_config").eq("id", id).maybeSingle(),
@@ -399,7 +420,13 @@ type DecisionReply =
 
 async function decide(
   id: string,
-  args: { p_decision: "approve" | "reject"; p_text?: string; p_revision?: number; p_note?: string },
+  args: {
+    p_decision: "approve" | "reject";
+    p_text?: string;
+    p_revision?: number;
+    p_note?: string;
+    p_publish_at?: string;
+  },
 ): Promise<Result<Approval, ApprovalDecisionError>> {
   const res = await sb().rpc("decide_approval", { p_id: id, ...args });
   if (res.error) {
@@ -445,7 +472,12 @@ const approvalsRepo: Repositories["approvals"] = {
   },
 
   approve: (id, input) =>
-    decide(id, { p_decision: "approve", p_text: input.text, p_revision: input.revision }),
+    decide(id, {
+      p_decision: "approve",
+      p_text: input.text,
+      p_revision: input.revision,
+      p_publish_at: input.publishAt,
+    }),
 
   reject: (id, reason) => decide(id, { p_decision: "reject", p_note: reason }),
 };
@@ -518,6 +550,54 @@ const integrationsRepo: Repositories["integrations"] = {
 };
 
 const analyticsRepo: Repositories["analytics"] = {
+  async posts() {
+    const drafts = check(
+      await sb()
+        .from("content_drafts")
+        .select("id, content, published_url, published_at, automations(name)")
+        .eq("status", "PUBLISHED")
+        .order("published_at", { ascending: false })
+        .limit(30),
+    ) as unknown as {
+      id: string;
+      content: string;
+      published_url: string | null;
+      published_at: string | null;
+      automations: { name: string } | null;
+    }[];
+    if (!drafts.length) return [];
+    const metrics = check(
+      await sb()
+        .from("post_metrics")
+        .select("draft_id, slot, taken_at, likes, reposts, replies, quotes, impressions, error")
+        .in(
+          "draft_id",
+          drafts.map((d) => d.id),
+        ),
+    ) as unknown as (PostResultSlotRow & { draft_id: string })[];
+    const order = { "1h": 0, "24h": 1, "7d": 2 } as const;
+    return drafts.map((d) => ({
+      draftId: d.id,
+      automationName: d.automations?.name ?? "",
+      text: d.content,
+      url: d.published_url,
+      publishedAt: d.published_at,
+      slots: metrics
+        .filter((m) => m.draft_id === d.id)
+        .sort((a, b) => order[a.slot] - order[b.slot])
+        .map((m) => ({
+          slot: m.slot,
+          takenAt: m.taken_at,
+          likes: m.likes,
+          reposts: m.reposts,
+          replies: m.replies,
+          quotes: m.quotes,
+          impressions: m.impressions,
+          error: m.error,
+        })),
+    }));
+  },
+
   async spend() {
     const rows = check(await sb().rpc("my_spend")) as
       | { month_start: string; spent_usd: number | string; limit_usd: number | string | null }[]
@@ -602,6 +682,54 @@ const settingsRepo: Repositories["settings"] = {
   },
 };
 
+const sourcesRepo: Repositories["sources"] = {
+  async list() {
+    const rows = check(
+      await sb().from("source_preferences").select("host, kind").order("host"),
+    ) as { host: string; kind: "blocked" | "preferred" }[];
+    return rows;
+  },
+  async set(host, kind) {
+    const res = await sb().rpc("set_source_preference", { p_host: host, p_kind: kind });
+    return res.error ? failFrom(res.error) : done(ok(true as const));
+  },
+};
+
+const chatRepo: Repositories["chat"] = {
+  async status() {
+    const row = check(await sb().from("telegram_links").select("linked_at").maybeSingle()) as {
+      linked_at: string;
+    } | null;
+    return { linked: !!row, linkedAt: row?.linked_at ?? null };
+  },
+  async start() {
+    const { data, error } = await sb().functions.invoke("telegram", { body: { action: "link" } });
+    if (error) return fail("failed", "Could not reach Telegram setup. Try again in a minute.");
+    const r = data as {
+      ok?: boolean;
+      error?: string;
+      botUsername?: string;
+      code?: string;
+      deepLink?: string;
+    };
+    if (!r.ok || !r.botUsername || !r.code || !r.deepLink) {
+      return fail(
+        r.error ?? "failed",
+        r.error === "not_configured"
+          ? "Telegram is not set up yet: the bot token is missing on the server."
+          : r.error === "bad_token"
+            ? "The bot token was not accepted by Telegram."
+            : "Telegram could not be linked. Try again.",
+      );
+    }
+    return ok({ botUsername: r.botUsername, code: r.code, deepLink: r.deepLink });
+  },
+  async unlink() {
+    const res = await sb().rpc("unlink_telegram");
+    return res.error ? failFrom(res.error) : done(ok(true as const));
+  },
+};
+
 const pushRepo: Repositories["push"] = {
   async publicKey() {
     const res = await sb().rpc("push_public_key");
@@ -643,4 +771,6 @@ export const supabaseRepositories: Repositories = {
   analytics: analyticsRepo,
   settings: settingsRepo,
   push: pushRepo,
+  sources: sourcesRepo,
+  chat: chatRepo,
 };

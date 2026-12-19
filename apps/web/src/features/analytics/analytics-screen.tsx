@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ExportMenu } from "@/components/export-menu";
 import { toCsv, toJson } from "@/lib/export";
+import { PostResults } from "./post-results";
 import { SpendBanner, SpendMeter, useSpend } from "@/features/spending/spending";
 import { useState } from "react";
 import type { AnalyticsPeriod } from "@acc/contracts";
@@ -267,6 +268,8 @@ export function AnalyticsScreen() {
                 </>
               )}
             </Card>
+
+            <PostResults />
           </div>
         )}
       </Async>

@@ -222,12 +222,36 @@ export function scoreItem(item: FeedItem, topics: string[], now: Date, reliabili
   return { ...item, relevance, recency, reliability, score: Math.round(score * 1000) / 1000 };
 }
 
-export function assess(items: FeedItem[], topics: string[], now: Date, keep = 3): Scored[] {
+export type SourcePrefs = { blocked: string[]; preferred: string[] };
+
+/** True when a link is on one of the sites, or on a subdomain of one. */
+export function onSite(link: string, sites: string[]): boolean {
+  const h = hostOf(link);
+  return !!h && sites.some((s) => h === s || h.endsWith(`.${s}`));
+}
+
+/**
+ * Picks the best sources. Sites the person banned are never used; sites they like get a small boost,
+ * but only if the story is already relevant enough to be chosen.
+ */
+export function assess(
+  items: FeedItem[],
+  topics: string[],
+  now: Date,
+  keep = 3,
+  prefs: SourcePrefs = { blocked: [], preferred: [] },
+): Scored[] {
   const seen = new Set<string>();
   return items
     .filter((i) => (seen.has(i.link) ? false : (seen.add(i.link), true)))
+    .filter((i) => !onSite(i.link, prefs.blocked))
     .map((i) => scoreItem(i, topics, now))
     .filter((s) => s.score >= SCORE_THRESHOLD)
+    .map((s) =>
+      onSite(s.link, prefs.preferred)
+        ? { ...s, score: Math.min(1, Math.round((s.score + 0.1) * 1000) / 1000) }
+        : s,
+    )
     .sort((a, b) => b.score - a.score)
     .slice(0, keep);
 }
